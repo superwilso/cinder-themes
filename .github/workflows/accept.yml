@@ -1,6 +1,8 @@
-# A maintainer labels a "Share a palette" issue `accepted`: the palette in it is checked with
-# Cinder's own rules and, if it passes, a pull request adds it. If it fails, the issue is told why.
-name: Accept a shared palette
+# A maintainer labels a "Share a palette" or "Share a theme" issue `accepted`: what is in it is
+# checked with Cinder's own rules and, if it passes, a pull request adds it. If it fails, the issue
+# is told why. The issue text is written by strangers: it only ever reaches a script through an
+# environment variable, and site/take.py decides what may be written.
+name: Accept a shared palette or theme
 
 on:
   issues:
@@ -13,66 +15,65 @@ permissions:
 
 jobs:
   accept:
-    if: github.event.label.name == 'accepted' && contains(github.event.issue.labels.*.name, 'palette')
+    if: >-
+      github.event.label.name == 'accepted' &&
+      (contains(github.event.issue.labels.*.name, 'palette') || contains(github.event.issue.labels.*.name, 'theme'))
     runs-on: ubuntu-latest
+    env:
+      KIND: ${{ contains(github.event.issue.labels.*.name, 'theme') && 'theme' || 'palette' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+      - name: Which version of Cinder
+        id: ref
+        run: echo "ref=$(cat cinder.ref)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v7
+        with:
+          repository: superwilso/Cinder
+          ref: ${{ steps.ref.outputs.ref }}
+          path: cinder
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: checker
-      - name: Take the palette out of the issue
+          workspaces: |
+            checker
+            cinder/player
+      - name: Take it out of the issue
         id: take
         env:
           BODY: ${{ github.event.issue.body }}
-        run: |
-          python3 - <<'PY'
-          import os, re, subprocess, sys
-          body = os.environ["BODY"].replace("\r\n", "\n")
-          def section(title):
-              m = re.search(r"### " + re.escape(title) + r"\n\n(.*?)(?=\n### |\Z)", body, re.S)
-              return m.group(1).strip() if m else ""
-          name = section("Name")
-          text = section("The palette file")
-          text = re.sub(r"^```[a-z]*\n|\n```$", "", text.strip())
-          # The id the player and Flint use, from the same function (flint_core::palette::id_for).
-          pid = subprocess.run(["cargo", "run", "-q", "--manifest-path", "checker/Cargo.toml", "--", "--id", name],
-                               capture_output=True, text=True, check=True).stdout.strip()
-          out = os.environ["GITHUB_OUTPUT"]
-          if not pid or not text:
-              open(out, "a").write("ok=false\n")
-              sys.exit(0)
-          path = f"palettes/{pid}.palette"
-          if os.path.exists(path):
-              open(out, "a").write(f"ok=exists\nfile={pid}.palette\n")
-              sys.exit(0)
-          open(path, "w").write(text + "\n")
-          open(out, "a").write(f"ok=true\nfile={pid}.palette\nname={name}\n")
-          PY
+        run: python3 site/take.py "$KIND" --cinder-ui cinder/player/cinder-ui
       - name: Check it
         id: check
         if: steps.take.outputs.ok == 'true'
+        env:
+          TAKEN: ${{ steps.take.outputs.path }}
         run: |
           set +e
-          cargo run -q --manifest-path checker/Cargo.toml > check.txt 2>&1
+          if [ "$KIND" = theme ]; then
+            cargo build --release -q -p cinder-host --manifest-path cinder/player/Cargo.toml || exit 1
+            cinder/player/target/release/cinder-host --check-theme "$TAKEN" > check.txt 2>&1
+          else
+            cargo run -q --manifest-path checker/Cargo.toml > check.txt 2>&1
+          fi
           echo "code=$?" >> "$GITHUB_OUTPUT"
           cat check.txt
       - name: Open the pull request
         if: steps.take.outputs.ok == 'true' && steps.check.outputs.code == '0'
         env:
           GH_TOKEN: ${{ github.token }}
-          FILE: ${{ steps.take.outputs.file }}
+          TAKEN: ${{ steps.take.outputs.path }}
           NAME: ${{ steps.take.outputs.name }}
           ISSUE: ${{ github.event.issue.number }}
           AUTHOR: ${{ github.event.issue.user.login }}
         run: |
-          branch="palette/issue-$ISSUE"
+          branch="$KIND/issue-$ISSUE"
           git checkout -b "$branch"
-          git add "palettes/$FILE"
+          git add "$TAKEN"
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-            commit -m "Add the $NAME palette (#$ISSUE, by @$AUTHOR)"
+            commit -m "Add the $NAME $KIND (#$ISSUE, by @$AUTHOR)"
           git push -u origin "$branch"
-          gh pr create --title "Add the $NAME palette" \
+          gh pr create --title "Add the $NAME $KIND" \
             --body "From #$ISSUE by @$AUTHOR. Checked with Cinder's rules. Closes #$ISSUE."
       - name: Say why not
         if: steps.take.outputs.ok != 'true' || steps.check.outputs.code != '0'
@@ -80,12 +81,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           ISSUE: ${{ github.event.issue.number }}
           OK: ${{ steps.take.outputs.ok }}
-          FILE: ${{ steps.take.outputs.file }}
+          MSG: ${{ steps.take.outputs.msg }}
         run: |
-          case "$OK" in
-            false) msg="I could not find a name and a palette file in this issue." ;;
-            exists) msg="There is already a palette called \`$FILE\`. Please choose another name." ;;
-            *) msg=$(printf 'Cinder would refuse this palette:\n\n```\n%s\n```\n\nFlint'"'"'s palette editor shows these as you type.' "$(grep REFUSED check.txt)") ;;
-          esac
+          if [ "$OK" = true ]; then
+            # What the checker says may quote the file: no backticks or @ in the comment.
+            if [ "$KIND" = palette ]; then reasons=$(grep REFUSED check.txt); else reasons=$(head -c 3000 check.txt); fi
+            reasons=$(printf '%s' "$reasons" | sed 's/[`@]//g')
+            msg=$(printf 'Cinder would refuse this %s:\n\n```\n%s\n```' "$KIND" "$reasons")
+          else
+            msg="$MSG"
+          fi
           gh issue comment "$ISSUE" --body "$msg"
           gh issue edit "$ISSUE" --remove-label accepted

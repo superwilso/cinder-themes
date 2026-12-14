@@ -1,0 +1,1 @@
+# Shared themes, one a line: the id, then its files (theme.conf first). Rebuilt by CI.

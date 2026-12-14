@@ -26,10 +26,13 @@ jobs:
       - name: Check, and rebuild the index, previews and gallery
         if: github.event_name != 'pull_request'
         run: cargo run -q --manifest-path checker/Cargo.toml -- --write
+      - name: Rebuild the themes index
+        if: github.event_name != 'pull_request'
+        run: python3 site/build.py --index
       - name: Commit what changed
         if: github.event_name != 'pull_request'
         run: |
-          git add palettes/index.txt previews GALLERY.md
+          git add palettes/index.txt themes/index.txt previews GALLERY.md
           if git diff --cached --quiet; then exit 0; fi
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
             commit -m "Rebuild the index, previews and gallery"

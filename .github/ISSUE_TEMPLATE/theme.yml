@@ -1,0 +1,39 @@
+name: Share a theme
+description: Paste a theme.conf to add it to the shared themes. No git needed.
+title: "Theme: "
+labels: ["theme"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for sharing. The share page on the site fills this form in for you. By hand: paste the whole
+        theme.conf below. Once a maintainer labels the issue `accepted`, a bot checks it with Cinder's own
+        rules and opens a pull request that adds it. Nothing else is needed from you.
+  - type: input
+    id: name
+    attributes:
+      label: Name
+      description: What the player shows. The folder is named after it.
+      placeholder: Late Night
+    validations:
+      required: true
+  - type: textarea
+    id: theme
+    attributes:
+      label: The theme file
+      description: The whole theme.conf, as text.
+      render: ini
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything to say about it
+      description: Optional. What it is for, or what it is based on.
+  - type: checkboxes
+    id: licence
+    attributes:
+      label: Sharing
+      options:
+        - label: I made this theme, and it can be shared under this repository's MIT licence.
+          required: true

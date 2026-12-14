@@ -1,0 +1,70 @@
+# Builds the site: Cinder draws the pictures and checks the themes, site/build.py makes the pages.
+# On main it is published with GitHub Pages (Settings, Pages, Source: GitHub Actions).
+name: Site
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Which version of Cinder
+        id: ref
+        run: echo "ref=$(cat cinder.ref)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v7
+        with:
+          repository: superwilso/Cinder
+          ref: ${{ steps.ref.outputs.ref }}
+          path: cinder
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: cinder/player
+      - name: Test site/take.py
+        run: python3 site/take.py --self-test
+      - name: Build cinder-host
+        working-directory: cinder/player
+        run: cargo build --release -p cinder-host
+      - name: Build the module the share page checks with
+        working-directory: cinder/player
+        run: cargo build --profile wasm -p cinder-wasm --target wasm32-unknown-unknown
+      - name: Draw the pictures and check every theme and palette
+        run: cinder/player/target/release/cinder-host --site themes palettes out
+      - name: Put the check beside them
+        run: |
+          cp cinder/player/target/wasm32-unknown-unknown/wasm/cinder_wasm.wasm out/cinder.wasm
+          if [ -f site/cinder.js ]; then cp site/cinder.js out/cinder.js; fi
+      - name: Build the pages
+        run: python3 site/build.py out _site --base /cinder-themes/
+      - uses: actions/upload-pages-artifact@v5
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v5

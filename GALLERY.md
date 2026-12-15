@@ -6,6 +6,3 @@ Each preview is drawn from the file with the colours the player draws: day on th
 
 | | Palette | File |
 |---|---|---|
-| ![Paper](previews/paper.svg) | **Paper**<br>own accent | [`paper.palette`](palettes/paper.palette) |
-| ![Slate](previews/slate.svg) | **Slate**<br>any accent | [`slate.palette`](palettes/slate.palette) |
-| ![Sony](previews/sony.svg) | **Sony**<br>own accent | [`sony.palette`](palettes/sony.palette) |

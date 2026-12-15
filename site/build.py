@@ -266,9 +266,9 @@ def editor_files(site, out):
     html_ = (HERE / "make" / "index.html").read_text()
     head = '<link rel="stylesheet" href="../style.css">\n<link rel="stylesheet" href="editor.css">\n<script src="../site.js"></script>'
     tail = (f'<script id="data" type="application/json">{editor_data(site)}</script>\n'
-            '<script src="../cinder.js"></script>\n<script src="editor.js"></script>')
+            '<script src="../cinder.js"></script>\n<script src="parts.js"></script>\n<script src="editor.js"></script>')
     return {"index.html": html_.replace("<!--HEAD-->", head).replace("<!--TAIL-->", tail).encode(),
-            "editor.js": (HERE / "make" / "editor.js").read_bytes(), "editor.css": (HERE / "make" / "editor.css").read_bytes()}
+            "parts.js": (HERE / "make" / "parts.js").read_bytes(), "editor.js": (HERE / "make" / "editor.js").read_bytes(), "editor.css": (HERE / "make" / "editor.css").read_bytes()}
 
 
 def one_file(site, out):
@@ -281,7 +281,8 @@ def one_file(site, out):
     head = "<style>" + inline(css) + "\n" + inline((HERE / "make" / "editor.css").read_text()) + "</style>"
     wasm = base64.b64encode((out / "cinder.wasm").read_bytes()).decode()
     tail = (f'<script id="data" type="application/json">{editor_data(site)}</script>\n<script>window.CINDER_ONEFILE=1;window.CINDER_WASM="{wasm}"</script>\n'
-            f'<script>{inline((HERE / "cinder.js").read_text())}</script>\n<script>{inline((HERE / "make" / "editor.js").read_text())}</script>')
+            f'<script>{inline((HERE / "cinder.js").read_text())}</script>\n<script>{inline((HERE / "make" / "parts.js").read_text())}</script>\n'
+            f'<script>{inline((HERE / "make" / "editor.js").read_text())}</script>')
     return (HERE / "make" / "index.html").read_text().replace("<!--HEAD-->", head).replace("<!--TAIL-->", tail).replace('href="../"', f'href="{SITE_URL}"').encode()
 
 
@@ -358,7 +359,7 @@ def build(out, base, themes_dir, size_text):
     pre += [p.removesuffix("index.html") for p in files if p.endswith("/index.html")]
     pre += [f for f in files if f.startswith("fonts/") and f.endswith(".woff2")]
     pre += [f for f in files if f.endswith((".zip", ".palette"))]
-    pre += [f for f in ("cinder.js", "make/editor.js", "make/editor.css") if f in files]  # cinder.wasm (2 MB) is kept once the editor or share page fetched it
+    pre += [f for f in ("cinder.js", "make/parts.js", "make/editor.js", "make/editor.css") if f in files]  # cinder.wasm (2 MB) is kept once the editor or share page fetched it
     for kind in ("themes", "palettes"):
         for it in site[kind]:
             pre += [f"shots/{kind}/{it['id']}/{s}-big-day.png" for s in ("np", "songs")]

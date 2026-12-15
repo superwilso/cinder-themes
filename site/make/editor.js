@@ -20,6 +20,8 @@
 
   var KEYS, KEYMAP = {}, P = [], names = null, hist = [], lastGroup = null, lastT = 0, pending = 0, ctls = [], boxes = {}, gesture = 0, barKey = "";
   var S = { text: "", from: "", screen: 0, huge: false, night: false, sample: 0, sel: { k: "group", id: "colours" }, key: null, prob: null };
+  var CP = window.CinderParts; // parts.js
+  function liveParts(t, screen, huge, night) { CP.all = cinder.parts(t, screen, huge, night); return CP.all.filter(function (p) { return p.rect; }); } // deleted ones (rect null) are the Add back chips
   var cv = $("cv"), cx = cv.getContext("2d"), ta = $("src"), hot = $("hot");
 
   // ---------------------------------------------------------------- the text: lines "key = value  # comment"
@@ -57,14 +59,14 @@
     var now = Date.now();
     if (!(group && group === lastGroup && (sticky || now - lastT < 800))) { hist.push(S.text); if (hist.length > 300) hist.shift(); }
     lastGroup = group; lastT = now; S.text = text; names = null;
-    P = cinder.parts(S.text, S.screen, S.huge, S.night);
+    P = liveParts(S.text, S.screen, S.huge, S.night);
     changed();
   }
   function setKey(key, v, group) { edit(setLine(S.text, key, v), group || "k:" + key); }
   function undo() {
     if (!hist.length) return;
     S.text = hist.pop(); lastGroup = null; names = null; S.prob = null;
-    P = cinder.parts(S.text, S.screen, S.huge, S.night);
+    P = liveParts(S.text, S.screen, S.huge, S.night);
     ta.value = S.text; buildPanel(); changed();
   }
   var saveT = 0;
@@ -285,10 +287,11 @@
       h("div", { class: "again" }, [h("label", { for: "again", text: "Start again from" }), from,
         h("button", { type: "button", class: "btn", text: "Start again", onclick: function () {
           var v = from.value.split(":"), s = v[0] === "p" ? startFrom("cinder", v[1]) : startFrom(v[1]);
-          edit(s.text, "again"); S.from = s.from; P = cinder.parts(S.text, S.screen, S.huge, S.night); buildPanel(); changed();
+          edit(s.text, "again"); S.from = s.from; P = liveParts(S.text, S.screen, S.huge, S.night); buildPanel(); changed();
         } })]));
   }
   function marks() {
+    CP.refresh();
     leftItems.screens.forEach(function (b, i) { b.setAttribute("aria-current", i === S.screen); });
     leftItems.groups.forEach(function (b, i) { b.setAttribute("aria-current", S.sel.k === "group" && S.sel.id === GROUPS[i][0]); b.lastChild.textContent = GROUPS[i][3](); });
     leftItems.parts.forEach(function (b) { b.setAttribute("aria-current", S.sel.k === "part" && S.sel.slot === b.dataset.slot); var p = part(b.dataset.slot); if (p) b.lastChild.textContent = shown(p); });
@@ -315,7 +318,7 @@
     });
   }
   function screenChanged() {
-    P = cinder.parts(S.text, S.screen, S.huge, S.night);
+    P = liveParts(S.text, S.screen, S.huge, S.night);
     if (S.sel.k === "part" && !part(S.sel.slot)) { var t = part("title") || P[0]; S.sel = t ? { k: "part", slot: t.slot } : { k: "group", id: "colours" }; }
     buildPanel(); changed();
   }
@@ -331,7 +334,7 @@
   function nudge(e, slot) {
     var d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key], p = part(slot);
     if (!d || !p) return;
-    e.preventDefault(); var n = e.shiftKey ? 10 : 1;
+    e.preventDefault(); var n = e.shiftKey ? 10 : 2;
     edit(setLine(S.text, p.key, move(own(p), d[0] * n, d[1] * n)), "arrow:" + slot);
   }
 
@@ -343,6 +346,7 @@
   ta.addEventListener("scroll", placeHot);
   ta.addEventListener("input", function () { S.prob = null; edit(ta.value, "file"); });
   function drawBar(v) {
+    CP.render(v, names);
     var n = v.problems.length, extra = names && names.length ? "With long or unusual names: " + String(names[0]) + (names.length > 1 ? " (and " + (names.length - 1) + " more)" : "") : "";
     var key = n + "|" + v.problems[0] + "|" + extra + "|" + (n ? S.text.length : 0); if (key === barKey) return; barKey = key;
     var bar = $("bar"); bar.className = "vbar" + (n ? " no" : ""); bar.replaceChildren();
@@ -357,7 +361,7 @@
   var nameT = 0;
   function render() {
     pending = 0;
-    P = cinder.parts(S.text, S.screen, S.huge, S.night);
+    P = liveParts(S.text, S.screen, S.huge, S.night);
     var img = cinder.draw(S.text, S.screen, S.huge, S.night, S.sample); if (img) cx.putImageData(img, 0, 0);
     reconcile(); marks();
     var v = cinder.verdict(S.text); drawBar(v);
@@ -428,12 +432,14 @@
       segs("s-sample", "Song", ["Usual song", "Long title", "Accents", "No cover"], function () { return S.sample; }, function (i) { S.sample = i; changed(); upd[2](); })
     ];
     upd.forEach(function (f) { f(); });
-    buildLeft(); P = cinder.parts(S.text, S.screen, S.huge, S.night);
+    buildLeft(); P = liveParts(S.text, S.screen, S.huge, S.night);
+    CP.init({ S: function () { return S; }, h: h, P: function () { return P; }, part: part, own: own, name: function (s) { return (PART[s] || [cap(s)])[0]; }, get: get, setLine: setLine, delLine: delLine, edit: edit,
+      select: select, focusBox: function (s) { if (boxes[s]) boxes[s].focus(); }, KEYMAP: KEYMAP, verdict: cinder.verdict, check: cinder.names, names: function () { return names; } });
     var t = part("title") || P[0]; S.sel = t ? { k: "part", slot: t.slot } : { k: "group", id: "colours" };
     ta.value = S.text; reconcile(); buildPanel(); fit(); render();
     $("undo").onclick = undo; $("download").onclick = download; $("share").onclick = share;
     $("open").onclick = function () { $("file").click(); };
-    $("file").onchange = function () { var f = this.files[0]; if (f) f.text().then(function (t) { edit(t, "open"); S.from = f.name; P = cinder.parts(S.text, S.screen, S.huge, S.night); buildPanel(); changed(); }); this.value = ""; };
+    $("file").onchange = function () { var f = this.files[0]; if (f) f.text().then(function (t) { edit(t, "open"); S.from = f.name; P = liveParts(S.text, S.screen, S.huge, S.night); buildPanel(); changed(); }); this.value = ""; };
     new ResizeObserver(fit).observe($("stage"));
     document.addEventListener("keydown", function (e) { if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "z") { e.preventDefault(); undo(); } });
     if (ONE) { $("share").textContent = "Share on GitHub"; $("brand").href = SITE; $("one-help").hidden = false; }

@@ -1,1 +1,13 @@
 # Shared themes, one a line: the id, then its files (theme.conf first). Rebuilt by CI.
+bare theme.conf
+big-buttons theme.conf
+dusk theme.conf
+magazine theme.conf
+neon theme.conf
+pixel theme.conf frame.png icon-next.png icon-pause.png icon-play.png icon-prev.png icon-repeat.png icon-shuffle.png
+poster theme.conf
+receipt theme.conf
+sidebar theme.conf
+stickers theme.conf sticker-1.png sticker-2.png
+two-tone theme.conf frame.png
+vinyl theme.conf frame.png

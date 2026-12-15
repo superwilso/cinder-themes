@@ -119,6 +119,8 @@ is for.
 draws the pictures (`cinder-host --site themes palettes out`) and `python3 site/build.py out _site`
 makes the pages. On main it is published with GitHub Pages: in Settings, Pages, set the source to
 GitHub Actions. What Cinder hands to the site is in [`site/FORMAT.md`](site/FORMAT.md).
+The theme editor is `site/make/` plus `site/cinder.js`, the glue over Cinder's own `cinder.wasm`; the build also writes
+`cinder-theme-editor.html`, the same editor in one file that works without internet (Flint downloads it).
 
 To check the palettes locally:
 

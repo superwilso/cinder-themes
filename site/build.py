@@ -7,7 +7,7 @@
 CINDER_OUT is what `cinder-host --site themes palettes OUT` wrote (see site/FORMAT.md). Standard
 library only. The same input gives the same bytes.
 """
-import argparse, hashlib, html, io, json, re, shutil, sys, zipfile
+import argparse, base64, hashlib, html, io, json, re, shutil, sys, zipfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -33,7 +33,8 @@ def write_index(themes_dir):
     lines = ["# Shared themes, one a line: the id, then its files (theme.conf first). Rebuilt by CI."]
     if themes_dir.is_dir():
         for d in sorted(p for p in themes_dir.iterdir() if p.is_dir()):
-            files = sorted(f.relative_to(d).as_posix() for f in d.rglob("*") if f.is_file())
+            # as Cinder reads a folder: its own files, no hidden ones, no subfolders
+            files = sorted(f.name for f in d.iterdir() if f.is_file() and not f.name.startswith("."))
             if "theme.conf" in files:
                 files.remove("theme.conf")
                 lines.append(" ".join([d.name, "theme.conf"] + files))
@@ -247,13 +248,41 @@ def make_page():
     return page("Make a theme, Cinder themes", body, "../", "make")
 
 
-def editor_files(out):
-    """THE PLACE TO PLUG THE EDITOR IN. Returns {path under make/: bytes}.
-    Today: the editor's own build if CINDER_OUT/make/ holds one, else the 'not ready' page."""
-    src = out / "make"
-    if (src / "index.html").is_file():
-        return {f.relative_to(src).as_posix(): f.read_bytes() for f in sorted(src.rglob("*")) if f.is_file()}
-    return {"index.html": make_page().encode()}
+SITE_URL = "https://superwilso.github.io/cinder-themes/"
+
+
+def editor_data(site):
+    """What the editor needs from site.json: the screens, and every theme's and palette's file."""
+    d = {"screens": site["screens"],
+         "themes": [{k: t[k] for k in ("id", "name", "builtin", "conf")} for t in site["themes"]],
+         "palettes": [{k: p[k] for k in ("id", "name", "conf")} for p in site["palettes"]]}
+    return json.dumps(d, separators=(",", ":"), ensure_ascii=False).replace("<", "\\u003c")  # no "</script" or "<!--" can end or bend the tag
+
+
+def editor_files(site, out):
+    """make/: the editor. Its page is site/make/index.html with the data inline."""
+    if not (out / "cinder.wasm").is_file():
+        return {"index.html": make_page().encode()}
+    html_ = (HERE / "make" / "index.html").read_text()
+    head = '<link rel="stylesheet" href="../style.css">\n<link rel="stylesheet" href="editor.css">\n<script src="../site.js"></script>'
+    tail = (f'<script id="data" type="application/json">{editor_data(site)}</script>\n'
+            '<script src="../cinder.js"></script>\n<script src="editor.js"></script>')
+    return {"index.html": html_.replace("<!--HEAD-->", head).replace("<!--TAIL-->", tail).encode(),
+            "editor.js": (HERE / "make" / "editor.js").read_bytes(), "editor.css": (HERE / "make" / "editor.css").read_bytes()}
+
+
+def one_file(site, out):
+    """cinder-theme-editor.html: the editor with everything inline, for Flint and for no internet."""
+    def inline(text):  # never let the content close its own tag
+        return re.sub(r"</(script|style)", r"<\\/\1", text, flags=re.I)
+    css = (HERE / "assets" / "style.css").read_text()
+    for f in sorted((HERE / "fonts").glob("*.woff2")):
+        css = css.replace(f"url(fonts/{f.name})", "url(data:font/woff2;base64," + base64.b64encode(f.read_bytes()).decode() + ")")
+    head = "<style>" + inline(css) + "\n" + inline((HERE / "make" / "editor.css").read_text()) + "</style>"
+    wasm = base64.b64encode((out / "cinder.wasm").read_bytes()).decode()
+    tail = (f'<script id="data" type="application/json">{editor_data(site)}</script>\n<script>window.CINDER_ONEFILE=1;window.CINDER_WASM="{wasm}"</script>\n'
+            f'<script>{inline((HERE / "cinder.js").read_text())}</script>\n<script>{inline((HERE / "make" / "editor.js").read_text())}</script>')
+    return (HERE / "make" / "index.html").read_text().replace("<!--HEAD-->", head).replace("<!--TAIL-->", tail).replace('href="../"', f'href="{SITE_URL}"').encode()
 
 
 def not_found(root):
@@ -305,8 +334,9 @@ def build(out, base, themes_dir, size_text):
     for p in site["palettes"]:
         files[f"palette/{p['id']}/index.html"] = palette_page(p, site).encode()
         files[f"palette/{p['id']}/{p['id']}.palette"] = p["conf"].encode()
-    files["share/index.html"] = share_page((out / "cinder.js").is_file() and (out / "cinder.wasm").is_file()).encode()
-    for path, data in editor_files(out).items():
+    has_wasm = (out / "cinder.wasm").is_file()
+    files["share/index.html"] = share_page(has_wasm).encode()
+    for path, data in editor_files(site, out).items():
         files["make/" + path] = data
     files["404.html"] = not_found(base).encode()
 
@@ -318,16 +348,17 @@ def build(out, base, themes_dir, size_text):
     for f in sorted((HERE / "fonts").glob("*")):
         if f.suffix in (".woff2", ".txt"):
             files["fonts/" + f.name] = f.read_bytes()
-    if (out / "cinder.js").is_file() and (out / "cinder.wasm").is_file():  # the player's own check, for the share page
-        for name in ("cinder.js", "cinder.wasm"):
-            files[name] = (out / name).read_bytes()
+    if has_wasm:  # Cinder's own module and the glue over it: the share page's check, the editor
+        files["cinder.js"] = (HERE / "cinder.js").read_bytes()
+        files["cinder.wasm"] = (out / "cinder.wasm").read_bytes()
+        files["cinder-theme-editor.html"] = one_file(site, out)  # a download, not kept by the service worker
 
     # the service worker: what to keep on install
     pre = ["", "style.css", "site.js", "theme.js", "share.js", "404.html"]
     pre += [p.removesuffix("index.html") for p in files if p.endswith("/index.html")]
     pre += [f for f in files if f.startswith("fonts/") and f.endswith(".woff2")]
     pre += [f for f in files if f.endswith((".zip", ".palette"))]
-    pre += [f for f in ("cinder.js", "cinder.wasm") if f in files]
+    pre += [f for f in ("cinder.js", "make/editor.js", "make/editor.css") if f in files]  # cinder.wasm (2 MB) is kept once the editor or share page fetched it
     for kind in ("themes", "palettes"):
         for it in site[kind]:
             pre += [f"shots/{kind}/{it['id']}/{s}-big-day.png" for s in ("np", "songs")]

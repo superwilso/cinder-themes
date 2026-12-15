@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Make a theme, Cinder themes</title>
+<!--HEAD-->
+</head>
+<body class="ed">
+<header class="edtop">
+<a class="brand" id="brand" href="../">Cinder themes</a>
+<span class="who" id="who"></span>
+<div class="acts">
+<button type="button" class="btn" id="undo">Undo</button>
+<button type="button" class="btn" id="open">Open a file</button><input type="file" id="file" accept=".conf,.txt,text/plain" hidden>
+<button type="button" class="btn" id="download">Download</button>
+<button type="button" class="btn pri" id="share">Share it</button>
+</div>
+</header>
+<div class="edmain">
+<nav class="left" id="left" aria-label="What to change"></nav>
+<section class="mid" aria-label="The screen">
+<div class="pick">
+<div class="seg" role="group" aria-label="Text size" id="s-size"></div>
+<div class="seg" role="group" aria-label="Day or night" id="s-mode"></div>
+<div class="seg" role="group" aria-label="Song" id="s-sample"></div>
+</div>
+<div class="stage" id="stage"><div class="frame" id="frame"><canvas id="cv" width="480" height="800" role="img" aria-label="The screen, drawn from the file"></canvas><div class="boxes" id="boxes"></div></div></div>
+</section>
+<aside class="right" aria-label="Controls">
+<div id="panel"></div>
+<div class="filebox"><h3 id="file-h">In the file</h3>
+<div class="src"><div class="hot" id="hot" hidden></div><textarea id="src" spellcheck="false" autocomplete="off" wrap="off" aria-labelledby="file-h"></textarea></div>
+<p class="dim">Type here or use the boxes above: each changes the other.</p>
+<p class="dim" id="drag-help">Drag the box or its corners. Arrow keys move it 1 px, with Shift 10.</p>
+<p class="dim" id="one-help" hidden>This copy works without internet. Share it opens GitHub, which needs it.</p>
+</div>
+</aside>
+</div>
+<div class="vbar" id="bar" role="status"></div>
+<noscript><p style="padding:16px">The editor needs JavaScript.</p></noscript>
+<!--TAIL-->
+</body>
+</html>

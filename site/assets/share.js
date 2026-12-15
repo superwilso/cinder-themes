@@ -80,5 +80,6 @@
   text.addEventListener("drop", function (e) { e.preventDefault(); text.classList.remove("over"); read(e.dataTransfer.files[0]); });
   text.addEventListener("input", update);
   licence.addEventListener("change", refresh);
+  try { var sent = sessionStorage.getItem("cinder-share"); if (sent) { text.value = sent; sessionStorage.removeItem("cinder-share"); } } catch (e) {} // from the editor's Share it
   update();
 })();

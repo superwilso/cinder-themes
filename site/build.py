@@ -16,6 +16,7 @@ GITHUB = "https://github.com/superwilso/cinder-themes"
 # Shown on the gallery (themes), theme pages and the share page. Empty: nothing is shown.
 V05_NOTICE = "Themes need Cinder v0.5, which is not out yet. Palettes work on v0.4 today."
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
+FILE_RE = re.compile(r"^[A-Za-z0-9_-][A-Za-z0-9._-]{0,63}$")
 HEX_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 COLOUR_NAMES = ["Background", "Panel", "Text", "Dim text", "Accent"]
 CONF_SHORT = 34  # lines shown before "Show all"
@@ -254,7 +255,7 @@ SITE_URL = "https://superwilso.github.io/cinder-themes/"
 def editor_data(site):
     """What the editor needs from site.json: the screens, and every theme's and palette's file."""
     d = {"screens": site["screens"],
-         "themes": [{k: t[k] for k in ("id", "name", "builtin", "conf")} for t in site["themes"]],
+         "themes": [{**{k: t[k] for k in ("id", "name", "builtin", "conf")}, "files": t.get("files", [])} for t in site["themes"]],
          "palettes": [{k: p[k] for k in ("id", "name", "conf")} for p in site["palettes"]]}
     return json.dumps(d, separators=(",", ":"), ensure_ascii=False).replace("<", "\\u003c")  # no "</script" or "<!--" can end or bend the tag
 
@@ -266,9 +267,9 @@ def editor_files(site, out):
     html_ = (HERE / "make" / "index.html").read_text()
     head = '<link rel="stylesheet" href="../style.css">\n<link rel="stylesheet" href="editor.css">\n<script src="../site.js"></script>'
     tail = (f'<script id="data" type="application/json">{editor_data(site)}</script>\n'
-            '<script src="../cinder.js"></script>\n<script src="parts.js"></script>\n<script src="editor.js"></script>')
+            '<script src="../cinder.js"></script>\n<script src="files.js"></script>\n<script src="parts.js"></script>\n<script src="editor.js"></script>')
     return {"index.html": html_.replace("<!--HEAD-->", head).replace("<!--TAIL-->", tail).encode(),
-            "parts.js": (HERE / "make" / "parts.js").read_bytes(), "editor.js": (HERE / "make" / "editor.js").read_bytes(), "editor.css": (HERE / "make" / "editor.css").read_bytes()}
+            "files.js": (HERE / "make" / "files.js").read_bytes(), "parts.js": (HERE / "make" / "parts.js").read_bytes(), "editor.js": (HERE / "make" / "editor.js").read_bytes(), "editor.css": (HERE / "make" / "editor.css").read_bytes()}
 
 
 def one_file(site, out):
@@ -281,7 +282,7 @@ def one_file(site, out):
     head = "<style>" + inline(css) + "\n" + inline((HERE / "make" / "editor.css").read_text()) + "</style>"
     wasm = base64.b64encode((out / "cinder.wasm").read_bytes()).decode()
     tail = (f'<script id="data" type="application/json">{editor_data(site)}</script>\n<script>window.CINDER_ONEFILE=1;window.CINDER_WASM="{wasm}"</script>\n'
-            f'<script>{inline((HERE / "cinder.js").read_text())}</script>\n<script>{inline((HERE / "make" / "parts.js").read_text())}</script>\n'
+            f'<script>{inline((HERE / "cinder.js").read_text())}</script>\n<script>{inline((HERE / "make" / "files.js").read_text())}</script>\n<script>{inline((HERE / "make" / "parts.js").read_text())}</script>\n'
             f'<script>{inline((HERE / "make" / "editor.js").read_text())}</script>')
     return (HERE / "make" / "index.html").read_text().replace("<!--HEAD-->", head).replace("<!--TAIL-->", tail).replace('href="../"', f'href="{SITE_URL}"').encode()
 
@@ -299,6 +300,9 @@ def check_site(site, out):
         for it in site[kind]:
             if not ID_RE.match(it["id"]):
                 die(f"{kind[:-1]} id {it['id']!r} is not a plain id")
+            for f in it.get("files", []):  # the player's rule for a file name; these go into paths
+                if not FILE_RE.match(f) or ".." in f:
+                    die(f"{it['id']}: {f!r} is not a plain file name")
             for c in it["day"] + it["night"]:
                 if not HEX_RE.match(c):
                     die(f"{it['id']}: {c!r} is not a #rrggbb colour")
@@ -332,6 +336,9 @@ def build(out, base, themes_dir, size_text):
         files[f"theme/{t['id']}/index.html"] = theme_page(t, site).encode()
         if not t["builtin"]:
             files[f"theme/{t['id']}/{t['id']}.zip"] = theme_zip(t, themes_dir)
+            for f in sorted(t["files"]):  # the editor starts from a theme with its pictures and font
+                if f != "theme.conf":
+                    files[f"theme/{t['id']}/files/{f}"] = (themes_dir / t["id"] / f).read_bytes()
     for p in site["palettes"]:
         files[f"palette/{p['id']}/index.html"] = palette_page(p, site).encode()
         files[f"palette/{p['id']}/{p['id']}.palette"] = p["conf"].encode()
@@ -359,7 +366,7 @@ def build(out, base, themes_dir, size_text):
     pre += [p.removesuffix("index.html") for p in files if p.endswith("/index.html")]
     pre += [f for f in files if f.startswith("fonts/") and f.endswith(".woff2")]
     pre += [f for f in files if f.endswith((".zip", ".palette"))]
-    pre += [f for f in ("cinder.js", "make/parts.js", "make/editor.js", "make/editor.css") if f in files]  # cinder.wasm (2 MB) is kept once the editor or share page fetched it
+    pre += [f for f in ("cinder.js", "make/files.js", "make/parts.js", "make/editor.js", "make/editor.css") if f in files]  # cinder.wasm (2 MB) is kept once the editor or share page fetched it
     for kind in ("themes", "palettes"):
         for it in site[kind]:
             pre += [f"shots/{kind}/{it['id']}/{s}-big-day.png" for s in ("np", "songs")]

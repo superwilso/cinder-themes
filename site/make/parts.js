@@ -84,9 +84,9 @@
     var q = A.P().filter(function (x) { return next && x.slot === next.slot; })[0];
     A.select(q ? { k: "part", slot: q.slot } : { k: "group", id: "colours" });
   }
-  function walk(d) { var P = A.P(), i = P.findIndex(function (p) { return A.S().sel.slot === p.slot; }), p = P[(i + d + P.length) % P.length]; if (p) A.focusBox(p.slot); }
+  function walk(d) { var P = A.P(), i = P.findIndex(function (p) { return A.selSlot() === p.slot; }), p = P[(i + d + P.length) % P.length]; if (p) A.focusBox(p.slot); }
   function keys(e) {
-    var S = A.S(), p = S.sel.k === "part" && A.part(S.sel.slot);
+    var S = A.S(), sl = A.selSlot(), p = sl && (A.part(sl) || A.any(sl));
     if (e.altKey && /^Arrow(Left|Up|Right|Down)$/.test(e.key)) { e.preventDefault(); e.stopPropagation(); walk(/Left|Up/.test(e.key) ? -1 : 1); }
     else if ((e.key === "Delete" || e.key === "Backspace") && p && canDelete(p)) { e.preventDefault(); del(p); }
     else if (e.key === "Escape" && p) { e.preventDefault(); if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); A.select({ k: "group", id: "colours" }); }
@@ -97,14 +97,14 @@
   CP.refresh = function () { if (last) CP.render(last[0], last[1]); }; // the selection moved
   CP.render = function (v, names) {
     if (!A) return; last = [v, names];
-    var S = A.S(), p = S.sel.k === "part" && A.part(S.sel.slot), is = titleIssue(v, names), gone = CP.all.filter(function (x) { return !x.rect; }), ws = v.warnings || [];
+    var S = A.S(), sl = A.selSlot(), p = sl && (A.part(sl) || A.any(sl)), is = titleIssue(v, names), gone = CP.all.filter(function (x) { return !x.rect; }), ws = v.warnings || [];
     drawMarks(findMarks(v));
     var s = [p && p.key, p && A.own(p), p && canDelete(p), gone.map(function (x) { return x.key; }), v.problems, ws, is && is.size, flash && flash.text === S.text && flash.said, S.huge].join("|");
     if (s === sig) return; sig = s; bar.replaceChildren();
     var row = function (kids) { var r = A.h("div", { class: "pbrow" }, kids); bar.append(r); return r; };
     row(p ? [A.h("b", { text: A.name(p.slot) }), A.h("code", { text: p.key + " = " + A.own(p) }),
-      canDelete(p) ? A.h("button", { type: "button", class: "btn", text: "Delete", onclick: function () { del(A.part(A.S().sel.slot)); } }) : null]
-      : [A.h("span", { class: "dim", text: "Click a part on the screen to select it. Tab or Alt and an arrow key moves between parts; Escape lets go." })]);
+      canDelete(p) && p.rect ? A.h("button", { type: "button", class: "btn", text: "Delete", onclick: function () { del(A.part(A.selSlot())); } }) : null]
+      : [A.h("span", { class: "dim", text: "Click a part on the screen to select it. Tab or Alt and an arrow key moves between parts; Enter opens the one you are on; Escape lets go." })]);
     if (ws.length) bar.append(A.h("ul", { class: "pbl" }, ws.map(function (t) { return A.h("li", { class: "warning", text: "Warning: " + t }); })));
     if (gone.length) row([A.h("span", { class: "dim", text: "Add back:" })].concat(gone.map(function (x) {
       return A.h("button", { type: "button", class: "chip", text: A.name(x.slot), onclick: function () { back(x); } });

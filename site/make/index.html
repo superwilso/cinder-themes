@@ -12,7 +12,7 @@
 <span class="who" id="who"></span>
 <div class="acts">
 <button type="button" class="btn" id="undo">Undo</button>
-<button type="button" class="btn" id="open">Open a file</button><input type="file" id="file" accept=".conf,.txt,text/plain" hidden>
+<button type="button" class="btn" id="open">Open a file</button><input type="file" id="file" accept=".conf,.txt,.zip,text/plain,application/zip" multiple hidden>
 <button type="button" class="btn" id="download">Download</button>
 <button type="button" class="btn pri" id="share">Share it</button>
 </div>
@@ -34,11 +34,13 @@
 <div class="src"><div class="hot" id="hot" hidden></div><textarea id="src" spellcheck="false" autocomplete="off" wrap="off" aria-labelledby="file-h"></textarea></div>
 <p class="dim">Type here or use the boxes above: each changes the other.</p>
 <p class="dim" id="drag-help">Drag the box or its corners. Arrow keys move it 2 px, with Shift 10.</p>
+<p class="dim" id="note" role="status"></p>
 <p class="dim" id="one-help" hidden>This copy works without internet. Share it opens GitHub, which needs it.</p>
 </div>
 </aside>
 </div>
 <div class="vbar" id="bar" role="status"></div>
+<dialog id="dlg" aria-labelledby="dlg-h"></dialog>
 <noscript><p style="padding:16px">The editor needs JavaScript.</p></noscript>
 <!--TAIL-->
 </body>

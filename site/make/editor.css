@@ -93,3 +93,28 @@ body.ed{height:100vh;height:100dvh;display:flex;flex-direction:column;overflow:h
 .pbl li{padding:2px 8px;border-left:4px solid var(--no);font-size:14px}
 .pbl li.warning{border-left:4px dashed var(--warn);background:#fff4c2;color:#141414}
 .mk span.r{left:auto;right:-1px}
+
+/* files.js and the file controls: picture and font buttons, the sticker boxes, the dialog, the drop outline */
+.box.w{cursor:pointer;touch-action:manipulation}
+.box.st{cursor:move;outline:1px dashed #1479c9}
+.ed .filectl{display:flex;flex-direction:column;gap:6px;margin-top:6px}
+.ed .filectl .row2{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.ed .filectl .ask{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-weight:600}
+.ed .filectl [hidden],.ed .ctl[hidden]{display:none}
+.fname{color:var(--dim);font-size:14px;overflow-wrap:anywhere}
+#note:empty{display:none}
+.order ol{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:6px}
+.order li{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px}
+.order li span{flex:1 1 80px;font-weight:600}
+.chip2{font:inherit;font-size:14px;min-height:44px;min-width:44px;padding:0 12px;border:1px solid var(--ink);background:var(--ground);color:var(--ink);cursor:pointer}
+.chip2:disabled{opacity:.4;cursor:default}
+.order .adds{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.order .chip{min-height:44px}
+#dlg{max-width:min(92vw,520px);padding:24px;border:1px solid var(--ink);background:var(--ground);color:var(--ink);display:none;flex-direction:column;gap:16px}
+#dlg[open]{display:flex}
+#dlg::backdrop{background:rgba(0,0,0,.55)}
+#dlg h2{font-size:22px}
+#dlg p{margin:0}
+.ed.drop .edmain{outline:4px dashed var(--acc,#1479c9);outline-offset:-8px}
+#sboxes{pointer-events:none}
+#sboxes .box{pointer-events:auto}

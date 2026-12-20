@@ -4,7 +4,7 @@
   "use strict";
   var D = JSON.parse(document.getElementById("data").textContent); // screens, themes, palettes (site.json)
   var ONE = !!window.CINDER_ONEFILE; // the copy that works from a file, with no site around it
-  var SITE = "https://superwilso.github.io/cinder-themes/", ISSUE = "https://github.com/superwilso/cinder-themes/issues/new?template=theme.yml";
+  var SITE = "https://superwilso.github.io/cinder-themes/", REPO = "https://github.com/superwilso/cinder-themes", ISSUE = "https://github.com/superwilso/cinder-themes/issues/new?template=theme.yml";
   var $ = function (id) { return document.getElementById(id); };
   function h(tag, a, kids) {
     var e = document.createElement(tag);
@@ -17,9 +17,12 @@
     return e;
   }
   function cap(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
+  function pname(slot) { return (PART[slot] || [cap(slot.replace(/[._]/g, " "))])[0]; }
+  function mode(p) { return p.edit === "words" || p.edit === "style" ? p.edit : "free"; } // an older module sends no edit: free
 
   var KEYS, KEYMAP = {}, P = [], names = null, hist = [], lastGroup = null, lastT = 0, pending = 0, ctls = [], boxes = {}, gesture = 0, barKey = "";
-  var S = { text: "", from: "", screen: 0, huge: false, night: false, sample: 0, sel: { k: "group", id: "colours" }, key: null, prob: null };
+  var S = { text: "", from: "", screen: 0, huge: false, night: false, sample: 0, sel: { k: "group", id: "colours" }, key: null, prob: null, hl: null, stk: 0 }; // hl: a style part shown as selected; stk: the sticker (1-4) being moved
+  var CF = window.CinderFiles, FILES = {}, FSUP = false, alsoBoxes = {}, saidStore = false, loadTok = 0; // FILES: name -> bytes, the theme's own files
   var CP = window.CinderParts; // parts.js
   function liveParts(t, screen, huge, night) { CP.all = cinder.parts(t, screen, huge, night); return CP.all.filter(function (p) { return p.rect; }); } // deleted ones (rect null) are the Add back chips
   var cv = $("cv"), cx = cv.getContext("2d"), ta = $("src"), hot = $("hot");
@@ -91,11 +94,18 @@
     like: ["Like", "The heart."], rail: ["Seek bar", "Where the song's position is shown and set."], times: ["Times", "Played and left under the seek bar."],
     transport: ["Play and skip", "The row of play, skip, shuffle and repeat."], toolbar: ["Bottom buttons", "The bar along the foot."], codec: ["File kind", "FLAC 24/96 and the like."],
     clock: ["Clock", "The time, large."], veil: ["Veil", "The cover darkens under the title."], elapsed: ["Time played", "The time played, largest."], facts: ["Facts", "Title, artist and album as labelled lines."],
+    header: ["Header", ""], chip: ["Chips", ""], row: ["Rows", ""], "row.sel": ["Chosen row", ""], // style parts: the key's own control explains itself
+    "row.cover": ["Row cover", "The picture at the side of each row."], "row.second": ["Second line", "The smaller line under each title."], "row.time": ["Song length", "How long each song is."],
+    "row.more": ["Menu dots", "The three dots that open a song's menu."], "row.playing": ["Playing mark", "How the list shows the song that is playing."],
+    "return": ["Return bar", "The bar that leads back to Now Playing."], "return.up": ["Return arrow", "The small arrow on the return bar."], "return.cover": ["Return cover", "The cover on the return bar."],
+    "return.play": ["Return play button", "Play and pause on the return bar."], "return.lines": ["Return text", "What the return bar says, in order."], "return.progress": ["Return progress", "A thin line that shows how far the song is."],
+    "places.tiles": ["Tiles", "The large places at the top."], "places.list": ["List", "The places under the tiles."],
     extras: ["Extras", "Shuffle, like and repeat."], time: ["Time", "The clock on the lock screen."], date: ["Date", "Today, under the time."], artist: ["Artist", "Under the title."], hint: ["Unlock hint", "The line at the foot."]
   };
   function slotOf(p) { return p.slot; }
   function shown(p) { // what the list shows to the right of a part
     var v = p.value, m = /^(split|remaining|none)\b/.exec(v), q = /\bpitch\s+(\d+)/.exec(v);
+    if (mode(p) !== "free") return v;
     return p.slot === "toolbar" ? eff("toolbar") : m ? m[1] : q ? q[1] : p.rect[2];
   }
   var FIELDS = [
@@ -130,8 +140,65 @@
   }
   function own(p) { return get(S.text, p.key) || p.value; } // the file's own words for it, else the line Cinder works out
   function part(slot) { return P.filter(function (p) { return p.slot === slot; })[0]; }
+  function anyPart(slot) { return CP.all.filter(function (p) { return p.slot === slot && mode(p) === "words"; })[0]; } // a words part stays editable when its line says none
+
+  // ---------------------------------------------------------------- parts with words: one control for each field of the line
+  function wordsLine(p, id, v) { // the line `form` makes with one field changed; a choice in its `alone` list is the whole line
+    var vals = {}, alone = null;
+    p.fields.forEach(function (f) { var x = f.id === id ? v : f.value; vals[f.id] = x; if (f.kind === "choice" && (f.alone || []).indexOf(x) >= 0 && !alone) alone = String(x); });
+    if (alone) return alone;
+    return p.form.replace(/\{(\w+)\}/g, function (_, k) {
+      var f = p.fields.filter(function (q) { return q.id === k; })[0], x = vals[k];
+      return f && f.kind === "list" ? (x || []).join(", ") : x == null ? (f && f.lo != null ? f.lo : "") : x;
+    }).replace(/\s+/g, " ").trim();
+  }
+  function aloneOn(p) { return p.fields.some(function (f) { return f.kind === "choice" && (f.alone || []).indexOf(f.value) >= 0; }); }
+  function listCtl(slot, f, on) { // the picks in order: Up, Down and Remove on each, the rest to add
+    var box = h("div", { class: "order" }), last = null, want = null;
+    var sync = function () {
+      var p = anyPart(slot), fl = p && p.fields.filter(function (q) { return q.id === f.id; })[0], v = (fl && fl.value) || [], sig = JSON.stringify(v);
+      if (sig === last) return; last = sig; box.replaceChildren();
+      var go = function (i, a, nv) { want = a === "u" ? "u" + (i - 1) : a === "d" ? "d" + (i + 1) : "r" + i; return function () { on(nv); }; };
+      var b = function (txt, i, a, ok, nv, o) { return h("button", { type: "button", class: "chip2", "data-w": a + i, text: txt, disabled: !ok, "aria-label": txt + " " + o, onclick: go(i, a, nv) }); };
+      box.append(h("ol", {}, v.map(function (o, i) {
+        var up = v.slice(), dn = v.slice(), gone = v.slice(); up.splice(i - 1, 2, v[i], v[i - 1]); dn.splice(i, 2, v[i + 1], v[i]); gone.splice(i, 1);
+        return h("li", {}, [h("span", { text: o }), b("Up", i, "u", i > 0, up, o), b("Down", i, "d", i < v.length - 1, dn, o), b("Remove", i, "r", v.length > f.lo, gone, o)]);
+      })));
+      var rest = f.options.filter(function (o) { return v.indexOf(o) < 0; });
+      if (rest.length && v.length < f.hi) box.append(h("div", { class: "adds" }, rest.map(function (o) {
+        return h("button", { type: "button", class: "chip", text: o, "aria-label": "Add " + o, onclick: function () { want = "a" + o; on(v.concat([o])); } });
+      })));
+      if (want) { var t = box.querySelector('[data-w="' + want + '"]:not(:disabled)') || box.querySelector("button:not(:disabled)"); if (t && box.contains(document.activeElement) === false && want[0] !== "a") t.focus(); want = null; }
+    };
+    return { el: box, sync: sync };
+  }
+  function wordsPanel(slot) {
+    var root = h("div", { class: "panel" }), p0 = anyPart(slot);
+    root.append(h("div", {}, [h("h2", { text: pname(slot) }), h("p", { class: "dim", text: PART[slot] ? PART[slot][1] : "Choose how it looks. The preview follows." })]));
+    var cur = function (id) { var p = anyPart(slot); return p && p.fields.filter(function (f) { return f.id === id; })[0]; };
+    p0.fields.forEach(function (f) {
+      var write = function (v) { var p = anyPart(slot); if (p) setKey(p.key, wordsLine(p, f.id, v), "p:" + slot + ":" + f.id); }, ctl, sync;
+      if (f.kind === "choice") {
+        var opts = f.options.map(String);
+        if (opts.length <= 5) { var sg = seg(opts, f.label, write); ctl = sg.el; sync = function () { sg.set(String(cur(f.id).value)); }; }
+        else { var sl = h("select", { "aria-label": f.label }, opts.map(function (o) { return h("option", { value: o, text: o }); })); sl.onchange = function () { write(sl.value); }; ctl = sl; sync = function () { sl.value = String(cur(f.id).value); }; }
+      } else if (f.kind === "whole") {
+        var n = numIn({ lo: f.lo, hi: f.hi, kind: "whole", label: f.label }, write); ctl = h("div", { class: "row2" }, [n, h("small", { class: "sub2", text: f.lo + " to " + f.hi })]);
+        sync = function () { if (document.activeElement !== n) { var v = cur(f.id).value; n.value = v == null ? "" : v; } };
+      } else if (f.kind === "list") { var lc = listCtl(slot, f, write); ctl = lc.el; sync = lc.sync; }
+      else return;
+      var el = h("div", { class: "ctl" }, [h("div", { class: "head" }, [h("label", { text: f.label })]), h("div", { class: "fld" }, [ctl])]);
+      root.append(el);
+      ctls.push(function () { var p = anyPart(slot); if (!p || !cur(f.id)) return; el.hidden = f.kind !== "choice" && aloneOn(p); sync(); });
+    });
+    var back = h("button", { type: "button", class: "btn", text: "Put it back", onclick: function () { edit(delLine(S.text, anyPart(slot).key), "back:" + slot); buildPanel(); } });
+    root.append(h("div", { class: "btns" }, [back]));
+    ctls.push(function () { var p = anyPart(slot); back.disabled = !p || lineNo(S.text, p.key) < 0; });
+    return root;
+  }
   function partPanel(slot) {
-    var root = h("div", { class: "panel" }), meta = PART[slot] || [cap(slot), ""], p0 = part(slot);
+    if (anyPart(slot)) return wordsPanel(slot);
+    var root = h("div", { class: "panel" }), meta = PART[slot] || [pname(slot), ""], p0 = part(slot);
     root.append(h("div", {}, [h("h2", { text: meta[0] }), h("p", { class: "dim", text: meta[1] })]));
     var fields = h("div", { class: "fields" }), cur = function () { var p = part(slot); return p ? own(p) : ""; };
     var write = function (nv) { var p = part(slot); if (p) setKey(p.key, nv, "p:" + slot); };
@@ -166,12 +233,15 @@
     bg: "Background", panel: "Panel", line: "Lines", ink: "Text", dim: "Dim text", faint: "Faint text", accent: "Accent", accent_ink: "Text on accent", row_select: "Selected row",
     "type.title": "Title text", "type.row": "Row text", "type.font": "Font", "type.title.case": "Title capitals", "shape.line": "Lines", "shape.sheet": "Sheet corners", "shape.radius": "Corners",
     "shape.cover": "Cover corners", row: "Rows", "row.sel": "Selected row", chip: "Chips", "switch": "Switches", play: "Play button", rail: "Seek bar", toolbar: "Bottom buttons", "return": "Return bar",
-    header: "Headers", "np.cover": "Cover shape", "np.count": "Count under the title", "np.tint": "Tint from the cover", "np.lyrics": "Lyrics over the cover", hud: "Volume readout",
+    "type.font.file": "Your own font", "picture.frame": "Cover frame", header: "Headers", "np.cover": "Cover shape", "np.count": "Count under the title", "np.tint": "Tint from the cover", "np.lyrics": "Lyrics over the cover", hud: "Volume readout",
     "np.night_cover": "Cover at night", "np.night_next": "Next songs at night", name: "Name", author: "Author", about: "One line about it", version: "Version", format: "Format", density: "Made for", palette: "Palette"
   };
   function label(k) {
     if (/^(day|night)\./.test(k.key)) return LBL[k.key.split(".")[1]] || k.key;
     if (LBL[k.key]) return LBL[k.key];
+    var m = /^type\.(\w+)\.(font|size)$/.exec(k.key), q = /^picture\.(sticker|icon)\.(\w+)$/.exec(k.key);
+    if (m) return cap(m[1] === "toolbar" ? "bottom buttons" : m[1]) + " " + m[2];
+    if (q) return q[1] === "sticker" ? "Sticker " + q[2] : cap(q[2] === "prev" ? "previous" : q[2]) + " button";
     if (k.group === "sizes") return cap(k.key.split(".").pop().replace(/_px$/, " size").replace(/_/g, " "));
     if (k.group === "layout") return k.key.replace(/^layout\.\w+\./, "");
     return cap(k.key.replace(/[._]/g, " "));
@@ -181,7 +251,7 @@
     return { el: h("div", { class: "seg", role: "group", "aria-label": label }, bs), set: function (v) { bs.forEach(function (b, i) { b.setAttribute("aria-pressed", opts[i] === v); }); } };
   }
   function numIn(k, on) {
-    var i = h("input", { type: "number", min: k.lo, max: k.hi, step: k.kind === "whole" ? 1 : "any", inputmode: "decimal", "aria-label": label(k) });
+    var i = h("input", { type: "number", min: k.lo, max: k.hi, step: k.kind === "whole" ? 1 : "any", inputmode: "decimal", "aria-label": k.label || label(k) });
     i.addEventListener("input", function () { var n = +i.value; if (i.value !== "" && n >= k.lo && n <= k.hi) on(n); });
     i.addEventListener("change", function () { var n = Math.min(k.hi, Math.max(k.lo, +i.value || k.lo)); i.value = n; on(n); });
     return i;
@@ -214,6 +284,7 @@
       if (key === "palette") { t.setAttribute("list", "palettes"); parts.push(h("datalist", { id: "palettes" }, D.palettes.map(function (p) { return h("option", { value: p.id }); }))); }
       t.addEventListener("input", function () { var v = t.value.trim(); if (v) set(v); else edit(delLine(S.text, key), "k:" + key); });
       parts.unshift(t); sync = function () { if (document.activeElement !== t) t.value = get(S.text, key) || ""; };
+      if (k.file && FSUP) parts.push(fileCtl(k));
     }
     var el = h("div", { class: "ctl", "data-key": key }, [h("div", { class: "head" }, [h("label", { text: label(k) }), back]), h("div", { class: "fld" }, parts)]);
     el.addEventListener("focusin", function () { aim(key); });
@@ -224,6 +295,7 @@
     ["colours", "Colours", "Day and night. A palette sets them all at once; a colour you pick wins over it.", function () { return get(S.text, "palette") || ""; }],
     ["type", "Letters", "Text size, weight and font.", function () { return eff("type.font"); }],
     ["shape", "Shapes", "Corners and lines.", function () { return eff("shape.radius"); }],
+    ["pictures", "Pictures", "A frame for the cover, stickers, and your own play and skip buttons. PNG files, 1 MB each at most.", function () { return ""; }],
     ["parts", "Rows and buttons", "How rows, chips, switches and bars look.", function () { return ""; }],
     ["now_playing", "Now Playing choices", "What the Now Playing screen shows.", function () { return ""; }],
     ["about", "Name and notes", "Who made it and what it is.", function () { return ""; }],
@@ -263,16 +335,28 @@
   function buildPanel() {
     var panel = $("panel"); ctls = [];
     panel.replaceChildren();
-    if (S.sel.k === "part") { var p = part(S.sel.slot); if (p) { S.key = p.key; panel.append(partPanel(p.slot)); } else S.sel = { k: "group", id: "colours" }; }
+    if (S.sel.k === "part") {
+      var p = part(S.sel.slot) || anyPart(S.sel.slot);
+      if (p && mode(p) === "style") { S.hl = p.slot; S.sel = { k: "group", id: (KEYMAP[p.key] || {}).group || "parts" }; } // a style part is its key's own control
+      else if (p) { S.key = p.key; panel.append(partPanel(p.slot)); } else S.sel = { k: "group", id: "colours" };
+    }
     if (S.sel.k === "group") { S.key = null; panel.append(groupPanel(S.sel.id)); }
-    $("drag-help").hidden = S.sel.k !== "part";
+    var cp = S.sel.k === "part" && part(S.sel.slot);
+    $("drag-help").hidden = !((cp && mode(cp) === "free") || (S.stk && S.sel.k === "group"));
     syncAll(); marks(); if (S.key) aim(S.key); else placeHot();
   }
   function syncAll() { ctls.forEach(function (f) { f(); }); }
   function aim(key) { S.key = key; S.prob = null; placeHot(); var i = lineNo(S.text, key); if (i >= 0 && (i * 22 < ta.scrollTop || i * 22 > ta.scrollTop + 200)) ta.scrollTop = Math.max(0, i * 22 - 80); placeHot(); }
   function select(sel, scroll) {
-    S.sel = sel; buildPanel();
+    S.sel = sel; S.hl = null; S.stk = 0; buildPanel();
     if (scroll && matchMedia("(max-width:900px)").matches) $("panel").scrollIntoView();
+  }
+  function pick(p, focus) { // a part chosen on the preview or in the list: free and words show their panel, style opens its key's own control
+    if (mode(p) !== "style") { if (!(S.sel.k === "part" && S.sel.slot === p.slot)) select({ k: "part", slot: p.slot }, focus); return; }
+    S.stk = 0; S.sel = { k: "group", id: (KEYMAP[p.key] || {}).group || "parts" }; S.hl = p.slot; buildPanel();
+    if (!focus) return;
+    var el = $("panel").querySelector('[data-key="' + p.key + '"]'), c = el && el.querySelector(".fld input,.fld select,.fld button");
+    if (el) { el.scrollIntoView({ block: "nearest" }); if (c) c.focus(); }
   }
   function item(text, on) { return h("button", { type: "button", class: "it", onclick: on }, [h("span", { text: text }), h("span", { class: "dim" })]); }
   var leftItems = { screens: [], parts: [], groups: [] }, partSig = "";
@@ -287,39 +371,58 @@
       h("div", { class: "again" }, [h("label", { for: "again", text: "Start again from" }), from,
         h("button", { type: "button", class: "btn", text: "Start again", onclick: function () {
           var v = from.value.split(":"), s = v[0] === "p" ? startFrom("cinder", v[1]) : startFrom(v[1]);
-          edit(s.text, "again"); S.from = s.from; P = liveParts(S.text, S.screen, S.huge, S.night); buildPanel(); changed();
+          edit(s.text, "again"); S.from = s.from; loadThemeFiles(v[0] === "p" ? "" : v[1]); P = liveParts(S.text, S.screen, S.huge, S.night); buildPanel(); changed();
         } })]));
   }
   function marks() {
     CP.refresh();
     leftItems.screens.forEach(function (b, i) { b.setAttribute("aria-current", i === S.screen); });
     leftItems.groups.forEach(function (b, i) { b.setAttribute("aria-current", S.sel.k === "group" && S.sel.id === GROUPS[i][0]); b.lastChild.textContent = GROUPS[i][3](); });
-    leftItems.parts.forEach(function (b) { b.setAttribute("aria-current", S.sel.k === "part" && S.sel.slot === b.dataset.slot); var p = part(b.dataset.slot); if (p) b.lastChild.textContent = shown(p); });
+    leftItems.parts.forEach(function (b) { b.setAttribute("aria-current", onPart(b.dataset.slot)); var p = part(b.dataset.slot); if (p) b.lastChild.textContent = shown(p); });
   }
+  function rectCss(r) { return "left:" + r[0] / 4.8 + "%;top:" + r[1] / 8 + "%;width:" + r[2] / 4.8 + "%;height:" + r[3] / 8 + "%"; }
+  function onPart(slot) { return (S.sel.k === "part" && S.sel.slot === slot) || S.hl === slot; }
   function reconcile() { // the parts' list and boxes; rebuilt only when the set of parts changes
-    var sig = S.screen + P.map(slotOf).join();
+    var sig = S.screen + P.map(function (p) { return p.slot + mode(p) + (p.also || []).length; }).join();
     if (sig !== partSig) {
-      partSig = sig; var pg = $("pg"); pg.replaceChildren(); leftItems.parts = []; $("boxes").replaceChildren(); boxes = {};
+      partSig = sig; var pg = $("pg"); pg.replaceChildren(); leftItems.parts = []; $("boxes").replaceChildren(); boxes = {}; alsoBoxes = {};
       if (P.length) pg.append(h("h3", { text: "Parts of " + D.screens[S.screen].name }));
       P.forEach(function (p) {
-        var b = item((PART[p.slot] || [cap(p.slot)])[0], function () { select({ k: "part", slot: p.slot }, true); }); b.dataset.slot = p.slot; leftItems.parts.push(b); pg.append(b);
-        var box = h("div", { class: "box", tabindex: 0, role: "button", "aria-label": (PART[p.slot] || [p.slot])[0] + ", a part you can move" },
-          ["nw", "ne", "sw", "se"].map(function (c) { return h("i", { class: c, "data-h": c }); }));
-        box.addEventListener("pointerdown", function (e) { grab(e, p.slot, e.target.dataset.h || "move"); });
-        box.addEventListener("keydown", function (e) { nudge(e, p.slot); });
-        box.addEventListener("focus", function () { if (!(S.sel.k === "part" && S.sel.slot === p.slot)) select({ k: "part", slot: p.slot }); });
-        boxes[p.slot] = box; $("boxes").append(box);
+        var md = mode(p), nm = pname(p.slot);
+        var b = item(nm, function () { pick(p, true); }); b.dataset.slot = p.slot; leftItems.parts.push(b); pg.append(b);
+        var mk = function (label) {
+          var box = h("div", { class: "box" + (md === "free" ? "" : " w"), tabindex: 0, role: "button", "aria-label": label }, md === "free" ? ["nw", "ne", "sw", "se"].map(function (c) { return h("i", { class: c, "data-h": c }); }) : []);
+          if (md === "free") {
+            box.addEventListener("pointerdown", function (e) { grab(e, p.slot, e.target.dataset.h || "move"); });
+            box.addEventListener("keydown", function (e) { nudge(e, p.slot); });
+          } else {
+            box.addEventListener("click", function () { pick(p, true); });
+            box.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(p, true); } });
+          }
+          box.addEventListener("focus", function () {
+            if (md === "style") { if (S.hl !== p.slot) { S.hl = p.slot; reconcile(); marks(); } } // the control opens on Enter or a click, so Tab never jumps
+            else if (!(S.sel.k === "part" && S.sel.slot === p.slot)) select({ k: "part", slot: p.slot });
+          });
+          $("boxes").append(box); return box;
+        };
+        var what = md === "free" ? ", a part you can move" : md === "words" ? ", a part with choices. Press Enter to change it" : ", press Enter to open its control";
+        boxes[p.slot] = mk(nm + what);
+        alsoBoxes[p.slot] = (p.also || []).map(function (r, i) { return mk(nm + ", " + (i + 2) + " of " + ((p.also || []).length + 1) + what); });
       });
     }
     P.forEach(function (p) {
       var b = boxes[p.slot], r = p.rect;
-      b.style.cssText = "left:" + r[0] / 4.8 + "%;top:" + r[1] / 8 + "%;width:" + r[2] / 4.8 + "%;height:" + r[3] / 8 + "%";
-      b.classList.toggle("on", S.sel.k === "part" && S.sel.slot === p.slot); b.classList.toggle("rs", resizable(p.value));
+      b.style.cssText = rectCss(r);
+      (alsoBoxes[p.slot] || []).forEach(function (x, i) { var q = (p.also || [])[i]; if (q) x.style.cssText = rectCss(q); });
+      b.classList.toggle("on", onPart(p.slot)); b.classList.toggle("rs", mode(p) === "free" && resizable(p.value));
+      (alsoBoxes[p.slot] || []).forEach(function (x) { x.classList.toggle("on", onPart(p.slot)); });
     });
+    stickers();
   }
   function screenChanged() {
     P = liveParts(S.text, S.screen, S.huge, S.night);
-    if (S.sel.k === "part" && !part(S.sel.slot)) { var t = part("title") || P[0]; S.sel = t ? { k: "part", slot: t.slot } : { k: "group", id: "colours" }; }
+    S.hl = null;
+    if (S.sel.k === "part" && !part(S.sel.slot) && !anyPart(S.sel.slot)) { var t = part("title") || P[0]; S.sel = t ? { k: "part", slot: t.slot } : { k: "group", id: "colours" }; }
     buildPanel(); changed();
   }
   function grab(e, slot, mode) {
@@ -333,7 +436,7 @@
   }
   function nudge(e, slot) {
     var d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key], p = part(slot);
-    if (!d || !p) return;
+    if (!d || !p || e.altKey) return; // Alt and an arrow walks to the next part (parts.js)
     e.preventDefault(); var n = e.shiftKey ? 10 : 2;
     edit(setLine(S.text, p.key, move(own(p), d[0] * n, d[1] * n)), "arrow:" + slot);
   }
@@ -374,30 +477,169 @@
   }
   function changed() { if (!pending) pending = requestAnimationFrame(render); save(); }
 
-  // ---------------------------------------------------------------- the top: download, share, open
-  var T = (function () { for (var i = 0, t = [], c; i < 256; i++) { c = i; for (var k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t.push(c >>> 0); } return t; })();
-  function crc(b) { for (var i = 0, c = -1; i < b.length; i++) c = T[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ -1) >>> 0; }
-  function zip(name, data) { // one stored file
-    var n = new TextEncoder().encode(name), c = crc(data), L = 30 + n.length, C = 46 + n.length, out = new Uint8Array(L + data.length + C + 22), d = new DataView(out.buffer);
-    function u16(o, v) { d.setUint16(o, v, true); } function u32(o, v) { d.setUint32(o, v, true); }
-    u32(0, 0x04034b50); u16(4, 20); u16(6, 0x800); u16(8, 0); u16(10, 0); u16(12, 33); u32(14, c); u32(18, data.length); u32(22, data.length); u16(26, n.length); u16(28, 0);
-    out.set(n, 30); out.set(data, L);
-    var o = L + data.length;
-    u32(o, 0x02014b50); u16(o + 4, 0x031e); u16(o + 6, 20); u16(o + 8, 0x800); u16(o + 10, 0); u16(o + 12, 0); u16(o + 14, 33); u32(o + 16, c); u32(o + 20, data.length); u32(o + 24, data.length);
-    u16(o + 28, n.length); u32(o + 38, (0o644 << 16) >>> 0); out.set(n, o + 46);
-    var e = o + C; u32(e, 0x06054b50); u16(e + 8, 1); u16(e + 10, 1); u32(e + 12, C); u32(e + 16, L + data.length);
-    return out;
+  // ---------------------------------------------------------------- the theme's own files (files.js keeps them; cinder.file hands them to the module)
+  function note(t) { $("note").textContent = t || ""; }
+  function noStore() { if (!saidStore) { saidStore = true; note("This browser will not keep pictures and fonts for next time, so add them again if you reload the page."); } }
+  function persist(p) { if (!FSUP) return; p.then(function (r) { if (!r.ok) noStore(); }); }
+  function putFile(name, bytes) { FILES[name] = bytes; if (FSUP) cinder.file(name, bytes); persist(CF.store.put(name, bytes)); }
+  function dropFile(name) { delete FILES[name]; if (FSUP) cinder.unfile(name); persist(CF.store.del(name)); }
+  function clearFiles() { FILES = {}; if (FSUP) cinder.clearFiles(); persist(CF.store.clear()); }
+  function fileKeys() { return KEYS.filter(function (k) { return k.file; }); }
+  function fileIn(text, key) { var m = lineRe(key).exec(text); return m ? m[2].split("@")[0].trim() : ""; }
+  function fileOf(key) { return fileIn(S.text, key); }
+  function named() { var seen = {}; fileKeys().forEach(function (k) { var n = fileOf(k.key); if (n && n !== "none") seen[n] = 1; }); return Object.keys(seen); }
+  function refsIn(text, name) { return fileKeys().filter(function (k) { return fileIn(text, k.key) === name; }).length; }
+  function sameBytes(a, b) { if (a.length !== b.length) return false; for (var i = 0; i < a.length; i++) if (a[i] !== b[i]) return false; return true; }
+  function pngSize(b) { return b && b.length > 24 && b[0] === 137 && b[1] === 80 && b[2] === 78 && b[3] === 71 ? [((b[16] << 24) | (b[17] << 16) | (b[18] << 8) | b[19]) >>> 0, ((b[20] << 24) | (b[21] << 16) | (b[22] << 8) | b[23]) >>> 0] : null; }
+  function isFont(b) { var t = b.length > 4 ? String.fromCharCode(b[0], b[1], b[2], b[3]) : ""; return t === "\0\u0001\0\0" || t === "OTTO" || t === "true"; }
+  function kb(n) { return n < 1024 ? n + " bytes" : Math.round(n / 1024) + " KB"; }
+  function afterText() { names = null; P = liveParts(S.text, S.screen, S.huge, S.night); buildPanel(); changed(); }
+
+  // stickers: the panel is 480 x 800, a sticker's size is its picture's, and it stays fully on the panel
+  var STK = /^(.*?)\s*@\s*(-?\d+)\s*,\s*(-?\d+)\s*$/, stBoxes = {};
+  function stickerAt(n) { var v = get(S.text, "picture.sticker." + n), m = v && STK.exec(v); return m && { name: m[1], x: +m[2], y: +m[3] }; }
+  function onPanel(x, y, w, hh) { return [Math.max(0, Math.min(480 - w, x)), Math.max(0, Math.min(800 - hh, y))]; }
+  function firstPlace(n, w, hh) { return onPanel([24, 456 - w, 24, 456 - w][n - 1], [24, 24, 776 - hh, 776 - hh][n - 1], w, hh); } // the four corners, a little in
+  function moveSticker(n, x, y, group, sticky) {
+    var st = stickerAt(n), sz = st && pngSize(FILES[st.name]); if (!sz) return;
+    var q = onPanel(x, y, sz[0], sz[1]); edit(setLine(S.text, "picture.sticker." + n, st.name + " @ " + q[0] + "," + q[1]), group, sticky);
   }
+  function selectSticker(n) {
+    if (S.stk === n && S.sel.k === "group") return;
+    S.stk = n; S.hl = null; S.sel = { k: "group", id: (KEYMAP["picture.sticker." + n] || {}).group || "parts" }; buildPanel(); stickers();
+  }
+  function stickers() {
+    var sb = $("sboxes"), on = FSUP && D.screens[S.screen].id === "np";
+    for (var n = 1; n <= 4; n++) {
+      var st = on && stickerAt(n), sz = st && pngSize(FILES[st.name]), box = stBoxes[n];
+      if (!sz) { if (box) { box.remove(); delete stBoxes[n]; } continue; }
+      if (!box) { box = stBoxes[n] = makeSticker(n); sb.append(box); }
+      box.style.cssText = rectCss([st.x, st.y, sz[0], sz[1]]);
+      box.setAttribute("aria-label", "Sticker " + n + ", " + st.name + ", across " + st.x + " down " + st.y + ". Arrow keys move it, with Shift 10 pixels.");
+      box.classList.toggle("on", S.stk === n);
+    }
+  }
+  function makeSticker(n) {
+    var box = h("div", { class: "box st", tabindex: 0, role: "button" });
+    box.addEventListener("focus", function () { selectSticker(n); });
+    box.addEventListener("keydown", function (e) {
+      var d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key], st = stickerAt(n); if (!d || !st || e.altKey) return;
+      e.preventDefault(); var k = e.shiftKey ? 10 : 2; moveSticker(n, st.x + d[0] * k, st.y + d[1] * k, "arrow:st" + n);
+    });
+    box.addEventListener("pointerdown", function (e) {
+      var st = stickerAt(n); if (!st) return;
+      e.preventDefault(); e.stopPropagation(); selectSticker(n); box.focus(); box.setPointerCapture(e.pointerId);
+      var f = $("boxes").getBoundingClientRect().width / 480, x0 = e.clientX, y0 = e.clientY, gid = "drag" + (++gesture);
+      function mv(ev) { moveSticker(n, st.x + Math.round((ev.clientX - x0) / f), st.y + Math.round((ev.clientY - y0) / f), gid, true); }
+      box.addEventListener("pointermove", mv);
+      box.addEventListener("pointerup", function up() { box.removeEventListener("pointermove", mv); box.removeEventListener("pointerup", up); });
+    });
+    return box;
+  }
+
+  // choosing, removing and starting from files
+  function applyFile(key, raw, bytes) {
+    var k = KEYMAP[key], font = k && k.file === "font", sm = /^picture\.sticker\.(\d)$/.exec(key), sz = pngSize(bytes);
+    if (!FSUP) return note("This copy of the editor cannot use pictures or fonts yet.");
+    if (bytes.length > CF.MAX_BYTES) return note(raw + " is larger than 4 MB. The player takes 1 MB for one file.");
+    if (font ? !isFont(bytes) : !sz) return note(raw + (font ? " is not a TrueType or OpenType font." : " is not a PNG picture."));
+    var mine = fileOf(key), nm = CF.freeName(CF.cleanName(raw, font ? ["ttf", "otf"] : ["png"]), function (n) { var e = FILES[n]; return e && !sameBytes(e, bytes) && !(n === mine && refsIn(S.text, n) === 1); });
+    var t = S.text;
+    if (sm) { var st = stickerAt(+sm[1]), q = st ? onPanel(st.x, st.y, sz[0], sz[1]) : firstPlace(+sm[1], sz[0], sz[1]); t = setLine(t, key, nm + " @ " + q[0] + "," + q[1]); }
+    else t = setLine(t, key, nm);
+    putFile(nm, bytes);
+    if (mine && mine !== nm && refsIn(t, mine) === 0 && FILES[mine]) dropFile(mine);
+    note(nm === raw ? "" : "Added as " + nm + ", the name the player takes.");
+    edit(t, "file:" + key); names = null; changed();
+  }
+  function removeFile(key) {
+    var old = fileOf(key), t = delLine(S.text, key);
+    if (old && refsIn(t, old) === 0 && FILES[old]) dropFile(old);
+    edit(t, "k:" + key); names = null; changed();
+  }
+  function fileCtl(k) { // beside the text box: Choose, the file's name, Remove (asked first)
+    var key = k.key, font = k.file === "font", asking = false, what = font ? "font" : "picture";
+    var inp = h("input", { type: "file", accept: font ? ".ttf,.otf" : ".png,image/png", hidden: true });
+    var choose = h("button", { type: "button", class: "btn", text: font ? "Choose a font" : "Choose a picture", onclick: function () { inp.click(); } });
+    var nm = h("span", { class: "fname" }), rm = h("button", { type: "button", class: "btn", text: "Remove", "aria-label": "Remove the " + what }), line = h("span", { class: "ask", role: "group" });
+    var keep = h("button", { type: "button", class: "btn", text: "Keep" }), yes = h("button", { type: "button", class: "btn", text: "Remove" }), q = h("span", { text: "" });
+    line.append(q, yes, keep);
+    inp.onchange = function () { var f = inp.files[0]; inp.value = ""; if (f) f.arrayBuffer().then(function (b) { applyFile(key, f.name, new Uint8Array(b)); }); };
+    rm.onclick = function () { asking = true; sync(); keep.focus(); };
+    keep.onclick = function () { asking = false; sync(); rm.focus(); };
+    yes.onclick = function () { asking = false; removeFile(key); choose.focus(); };
+    function sync() {
+      var n = fileOf(key), held = n && FILES[n];
+      nm.textContent = !n ? "No " + what + " chosen" : held ? n + ", " + kb(held.length) : n + " is not added";
+      rm.hidden = !n || asking; line.hidden = !(n && asking); q.textContent = "Remove " + n + "? Undo will not bring the file back. ";
+    }
+    ctls.push(sync);
+    return h("div", { class: "filectl" }, [h("div", { class: "row2" }, [choose, rm, line]), nm, inp]);
+  }
+
+  // a PNG dropped on the page: which key is it for? Plain buttons in a dialog.
+  function dialog(title, text, btns) { // btns: [{text, value, href, pri}]; resolves with a value, or null when closed
+    var d = $("dlg"), got = null;
+    d.replaceChildren(h("h2", { text: title, id: "dlg-h" }), text ? h("p", { text: text }) : null, h("div", { class: "btns" }, btns.map(function (b) {
+      return b.href ? h("a", { class: "btn", href: b.href, target: "_blank", rel: "noopener", text: b.text })
+        : h("button", { type: "button", class: "btn" + (b.pri ? " pri" : ""), text: b.text, onclick: function () { got = b.value; d.close(); } });
+    }).concat([h("button", { type: "button", class: "btn", text: "Close", onclick: function () { d.close(); } })])));
+    return new Promise(function (res) { d.addEventListener("close", function () { res(got); }, { once: true }); d.showModal(); });
+  }
+  var PNGKEYS = [["picture.frame", "Cover frame"], ["picture.sticker.1", "Sticker 1"], ["picture.sticker.2", "Sticker 2"], ["picture.sticker.3", "Sticker 3"], ["picture.sticker.4", "Sticker 4"],
+    ["picture.icon.play", "Play button"], ["picture.icon.pause", "Pause button"], ["picture.icon.next", "Next button"], ["picture.icon.prev", "Previous button"], ["picture.icon.shuffle", "Shuffle button"], ["picture.icon.repeat", "Repeat button"]];
+  function askKey(name) {
+    var all = PNGKEYS.filter(function (x) { return KEYMAP[x[0]]; });
+    return dialog("What is " + name + " for?", "", (all.length ? all : PNGKEYS).map(function (x) { return { text: x[1], value: x[0] }; }));
+  }
+  function openTheme(text, from, files) { // a .conf, or a theme folder read from a zip
+    if (files) { clearFiles(); Object.keys(files).forEach(function (n) { if (FSUP) putFile(n, files[n]); }); }
+    edit(text, "open"); S.from = from; names = null;
+    if (files && Object.keys(files).length && !FSUP) note("This copy of the editor cannot show pictures or fonts yet, so only the text was opened.");
+    afterText();
+  }
+  function handleFile(f) {
+    var n = f.name.toLowerCase();
+    if (/\.zip$/.test(n)) return f.arrayBuffer().then(function (b) { return CF.readZip(new Uint8Array(b)); }).then(function (z) { openTheme(z.conf, f.name, z.files); },
+      function (e) { note(e && e.plain ? e.message : "That zip could not be opened."); });
+    if (/\.(conf|txt)$/.test(n) || f.type === "text/plain") return f.text().then(function (t) { openTheme(t, f.name); });
+    if (/\.(ttf|otf)$/.test(n)) return f.arrayBuffer().then(function (b) { applyFile("type.font.file", f.name, new Uint8Array(b)); });
+    if (/\.png$/.test(n)) {
+      if (!FSUP) return note("This copy of the editor cannot use pictures or fonts yet.");
+      return askKey(f.name).then(function (key) { return key && f.arrayBuffer().then(function (b) { applyFile(key, f.name, new Uint8Array(b)); }); });
+    }
+    note(f.name + " is not a theme.conf, a zip, a PNG picture or a font, so it was left out.");
+  }
+  function handleAll(list) { return [].reduce.call(list, function (p, f) { return p.then(function () { return handleFile(f); }); }, Promise.resolve()); }
+  function loadThemeFiles(id) { // a shared theme's own files, from the site
+    var tok = ++loadTok, t = D.themes.filter(function (x) { return x.id === id; })[0], want = ((t && t.files) || []).filter(function (f) { return f !== "theme.conf" && CF.nameOk(f); });
+    clearFiles();
+    if (!FSUP || !want.length) return;
+    var base = (ONE ? SITE : "../") + "theme/" + id + "/files/";
+    Promise.all(want.map(function (f) { return fetch(base + f).then(function (r) { if (!r.ok) throw 0; return r.arrayBuffer(); }).then(function (b) { return [f, new Uint8Array(b)]; }); })).then(function (list) {
+      if (tok !== loadTok) return; list.forEach(function (x) { putFile(x[0], x[1]); }); note(""); names = null; changed();
+    }, function () { if (tok === loadTok) note(ONE ? "You are offline, so this theme starts without its pictures and font." : "The pictures and font of this theme did not load, so it starts without them."); });
+  }
+
+  // ---------------------------------------------------------------- the top: download, share, open
   function themeId() {
     var id = (get(S.text, "name") || "theme").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 32).replace(/-+$/, "") || "theme";
     if (D.themes.some(function (t) { return t.builtin && t.id === id; })) id = id.slice(0, 27).replace(/-+$/, "") + "-mine";
     return id;
   }
   function download() {
-    var id = themeId(), a = h("a", { href: URL.createObjectURL(new Blob([zip(id + "/theme.conf", new TextEncoder().encode(S.text))], { type: "application/zip" })), download: id + ".zip" });
+    var id = themeId(), all = named(), have = all.filter(function (n) { return FILES[n]; }), miss = all.filter(function (n) { return !FILES[n]; });
+    var ents = [{ name: id + "/theme.conf", data: new TextEncoder().encode(S.text) }].concat(have.map(function (n) { return { name: id + "/" + n, data: FILES[n] }; }));
+    if (miss.length) note(miss.join(", ") + (miss.length > 1 ? " are" : " is") + " named in the text but not added, so " + (miss.length > 1 ? "they are" : "it is") + " not in the download.");
+    var a = h("a", { href: URL.createObjectURL(new Blob([CF.zip(ents)], { type: "application/zip" })), download: id + ".zip" });
     document.body.append(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000);
   }
   function share() {
+    if (named().length) { // pictures and fonts cannot ride in a form
+      dialog("Share a theme with pictures", "A theme with pictures or a font goes in as a pull request, not through the form. Download it first, then add its folder to the themes folder of the repository.",
+        [{ text: "Download it", value: "d", pri: true }, { text: "Open the repository", href: REPO }]).then(function (v) { if (v === "d") download(); });
+      return;
+    }
     if (!ONE) { try { sessionStorage.setItem("cinder-share", S.text); } catch (e) {} location.href = "../share/"; return; }
     var nm = get(S.text, "name") || "My theme", link = function (t) { return ISSUE + "&title=" + encodeURIComponent("Theme: " + nm) + "&name=" + encodeURIComponent(nm) + (t == null ? "" : "&theme=" + encodeURIComponent(t)); };
     var t = S.text.replace(/\r\n/g, "\n"), u = link(t);
@@ -417,13 +659,21 @@
     $(id).append.apply($(id), bs); return function () { bs.forEach(function (b, i) { b.setAttribute("aria-pressed", get2() === i); }); };
   }
   function init() {
-    KEYS = cinder.keys(); KEYS.forEach(function (k) { KEYMAP[k.key] = k; });
-    var q = new URLSearchParams(location.search), saved = null;
+    KEYS = cinder.keys(); KEYS.forEach(function (k) { if (k.key.indexOf("picture.") === 0) k.group = "pictures"; KEYMAP[k.key] = k; }); // one place for every picture
+    FSUP = typeof cinder.hasFiles === "function" && !!cinder.hasFiles();
+    var q = new URLSearchParams(location.search), fresh = q.has("from") || q.has("palette");
+    (FSUP && !fresh ? CF.store.all() : Promise.resolve({ ok: true, files: {} })).then(function (r) {
+      Object.keys(r.files).forEach(function (n) { FILES[n] = r.files[n]; cinder.file(n, r.files[n]); });
+      start(q, fresh);
+    });
+  }
+  function start(q, fresh) {
+    var saved = null;
     try { saved = JSON.parse(localStorage.getItem("cinder-editor")); } catch (e) {}
-    if (q.has("from") || q.has("palette") || !saved || typeof saved.text !== "string") {
+    if (fresh || !saved || typeof saved.text !== "string") {
       var s = q.has("palette") ? startFrom("cinder", q.get("palette")) : startFrom(q.get("from") || "cinder");
       S.text = s.text; S.from = s.from;
-      if (q.has("from") || q.has("palette")) history.replaceState(null, "", location.pathname);
+      if (fresh) { history.replaceState(null, "", location.pathname); loadThemeFiles(q.has("palette") ? "" : q.get("from")); }
     } else { S.text = saved.text; S.from = saved.from || "Cinder"; S.screen = saved.screen | 0; S.huge = !!saved.huge; S.night = !!saved.night; S.sample = saved.sample | 0; }
     if (S.screen < 0 || S.screen >= D.screens.length) S.screen = 0;
     var upd = [
@@ -432,14 +682,19 @@
       segs("s-sample", "Song", ["Usual song", "Long title", "Accents", "No cover"], function () { return S.sample; }, function (i) { S.sample = i; changed(); upd[2](); })
     ];
     upd.forEach(function (f) { f(); });
+    $("boxes").after(h("div", { class: "boxes", id: "sboxes" }));
     buildLeft(); P = liveParts(S.text, S.screen, S.huge, S.night);
-    CP.init({ S: function () { return S; }, h: h, P: function () { return P; }, part: part, own: own, name: function (s) { return (PART[s] || [cap(s)])[0]; }, get: get, setLine: setLine, delLine: delLine, edit: edit,
+    CP.init({ S: function () { return S; }, selSlot: function () { return S.sel.k === "part" ? S.sel.slot : S.hl; }, any: anyPart, h: h, P: function () { return P; }, part: part, own: own, name: pname, get: get, setLine: setLine, delLine: delLine, edit: edit,
       select: select, focusBox: function (s) { if (boxes[s]) boxes[s].focus(); }, KEYMAP: KEYMAP, verdict: cinder.verdict, check: cinder.names, names: function () { return names; } });
     var t = part("title") || P[0]; S.sel = t ? { k: "part", slot: t.slot } : { k: "group", id: "colours" };
     ta.value = S.text; reconcile(); buildPanel(); fit(); render();
     $("undo").onclick = undo; $("download").onclick = download; $("share").onclick = share;
     $("open").onclick = function () { $("file").click(); };
-    $("file").onchange = function () { var f = this.files[0]; if (f) f.text().then(function (t) { edit(t, "open"); S.from = f.name; P = liveParts(S.text, S.screen, S.huge, S.night); buildPanel(); changed(); }); this.value = ""; };
+    $("file").onchange = function () { handleAll(this.files); this.value = ""; };
+    var has = function (e) { return e.dataTransfer && [].indexOf.call(e.dataTransfer.types || [], "Files") >= 0; };
+    ["dragenter", "dragover"].forEach(function (n) { document.addEventListener(n, function (e) { if (has(e)) { e.preventDefault(); document.body.classList.add("drop"); } }); });
+    document.addEventListener("dragleave", function (e) { if (!e.relatedTarget) document.body.classList.remove("drop"); });
+    document.addEventListener("drop", function (e) { if (has(e)) { e.preventDefault(); document.body.classList.remove("drop"); handleAll(e.dataTransfer.files); } });
     new ResizeObserver(fit).observe($("stage"));
     document.addEventListener("keydown", function (e) { if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "z") { e.preventDefault(); undo(); } });
     if (ONE) { $("share").textContent = "Share on GitHub"; $("brand").href = SITE; $("one-help").hidden = false; }

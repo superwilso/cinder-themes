@@ -133,3 +133,56 @@ All of it is built (12-15). The editor still copes with an older module that lac
 | `picture.icon.<button>` | `file.png`: at most 96 × 96, drawn as it is in place of the whole control (Play's disc too); button one of `play pause next prev shuffle repeat` |
 
 `size.now_playing.*.title_px` is now 12–72 and `title_lh` 16–88.
+
+## v3 (12-20): parts on every screen, and a theme's own files
+
+### `parts()` on all six screens
+
+Every entry carries `edit`, and may carry `also` and `fields`. An older module sends none of them: treat a missing
+`edit` as `free`.
+
+```json
+{ "slot": "row.cover", "key": "layout.big.row.cover", "rect": [24, 210, 64, 64], "value": "left 64", "default": "left 64",
+  "edit": "words", "also": [[24, 298, 64, 64]],
+  "form": "{side} {px}",
+  "fields": [
+    { "id": "side", "label": "Side", "kind": "choice", "options": ["left", "right", "none"], "value": "left", "alone": ["none"] },
+    { "id": "px", "label": "Size", "kind": "whole", "lo": 32, "hi": 88, "value": 64 } ] }
+```
+
+| `edit` | Where | What the editor does |
+|---|---|---|
+| `free` | Now Playing, the lock | as in v2: drag, corners, arrow keys |
+| `words` | rows, the return bar, Places' tiles and list | shows a control for each of `fields`; no dragging |
+| `style` | chips, headers, the chosen row, switches | `key` is an ordinary key (`chip`, `header`, `row.sel`, `switch`): clicking opens that control |
+
+- `also`: more boxes of the same part (the other rows). A click on one selects the part; only `rect` gets corners and marks.
+- `form`: the line, with each `{id}` replaced by that field's value. When a choice's value is in its `alone` list, the
+  line is that word and nothing else.
+- `kind` of a field is `choice` (one of `options`), `whole` (`lo` to `hi`) or `list` (`lo` to `hi` of `options`, each once,
+  in the order given, joined with `, `; its `value` is a JSON list).
+- Feeding `form`, filled with the fields' own values, back as `key`'s line draws the same picture.
+- A part whose value is `none` has `"rect": null`, as in v2, and keeps its `fields` so it can be brought back.
+
+### Files
+
+| Export | What |
+|---|---|
+| `file(name, n, bytes, m) → n` | keeps a file of the theme's folder: its name (UTF-8, from `alloc`) and its bytes (from `alloc`). The bytes held in all, after it. A second call with the same name replaces it |
+| `unfile(name, n)` | lets one go; with `n` 0, all of them |
+
+- `draw`, `verdict` and `names` use the files held, by the names in the text.
+- A file the text names that is not held is a **warning** (`frame.png is not added, so it is not shown`), never a problem:
+  the share page checks text alone.
+- A file that is held and that the player would refuse (too large, the wrong shape, not a PNG, not a font) is a problem, in
+  the player's own words. The limits are the player's: 2 MB a theme, 1 MB a file.
+- `keys.json`: a key that names a file has `"file": "png"` or `"file": "font"`. Stickers' lines are `<file> @ x,y`.
+- After a trap the editor makes a new instance and must hand its files over again. `cinder.js` does that.
+
+`cinder.js`: `cinder.file(name, Uint8Array)`, `cinder.unfile(name)`, `cinder.clearFiles()`, `cinder.hasFiles()` (the module
+takes files at all).
+
+### The site
+
+`build.py` publishes each shared theme's files at `theme/<id>/files/<name>` beside its zip, and `site.json`'s `files` lists
+them, so the editor can start from a theme with its pictures.

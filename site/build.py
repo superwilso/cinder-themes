@@ -44,10 +44,10 @@ def write_index(themes_dir):
 
 
 # ---------------------------------------------------------------- pages
-def page(title, body, root, here="", scripts=()):
+def page(title, body, root, here="", scripts=(), css="", data=""):
     nav = "".join(
         f'<a href="{root}{href}"{" aria-current=page" if here == key else ""}>{label}</a>'
-        for key, href, label in [("gallery", "", "Gallery"), ("make", "make/", "Make a theme"), ("share", "share/", "Share a theme")]
+        for key, href, label in [("gallery", "", "Gallery"), ("make", "make/", "Make a theme"), ("share", "share/", "Share a theme"), ("settings", "settings/", "Player settings")]
     ) + f'<a href="{GITHUB}">GitHub</a>'
     return f"""<!doctype html>
 <html lang="en">
@@ -55,7 +55,7 @@ def page(title, body, root, here="", scripts=()):
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{esc(title)}</title>
-<link rel="stylesheet" href="{root}style.css">
+<link rel="stylesheet" href="{root}style.css">{f'{chr(10)}<link rel="stylesheet" href="{css}">' if css else ""}
 <script src="{root}site.js"></script>
 </head>
 <body>
@@ -68,7 +68,7 @@ def page(title, body, root, here="", scripts=()):
 <p>Shared themes and palettes are under the MIT licence. Cinder's own are part of <a href="https://github.com/superwilso/Cinder">Cinder</a>. Every picture is drawn by Cinder.</p>
 <p>{FOOT}</p>
 </footer>
-{''.join(f'<script src="{root}{s}"></script>' for s in scripts)}
+{f'<script id="data" type="application/json">{data}</script>' if data else ""}{''.join(f'<script src="{root}{s}"></script>' for s in scripts)}
 </body>
 </html>
 """
@@ -257,7 +257,21 @@ def editor_data(site):
     d = {"screens": site["screens"],
          "themes": [{**{k: t[k] for k in ("id", "name", "builtin", "conf")}, "files": t.get("files", [])} for t in site["themes"]],
          "palettes": [{k: p[k] for k in ("id", "name", "conf")} for p in site["palettes"]]}
+    return inline_json(d)
+
+
+def inline_json(d):
     return json.dumps(d, separators=(",", ":"), ensure_ascii=False).replace("<", "\\u003c")  # no "</script" or "<!--" can end or bend the tag
+
+
+def settings_files(site, out):
+    """settings/: the player settings page, with Cinder's list of settings inline."""
+    here = HERE / "settings"
+    d = {"settings": json.loads((out / "settings.json").read_text()),
+         **{k: [{"id": x["id"], "name": x["name"]} for x in site[k] if x["builtin"]] for k in ("themes", "palettes")}}
+    html_ = page("Player settings, Cinder themes", (here / "body.html").read_text(), "../", "settings",
+                 ["settings/conf.js", "settings/settings.js"], "settings.css", inline_json(d))
+    return {"index.html": html_.encode(), **{f: (here / f).read_bytes() for f in ("conf.js", "settings.js", "settings.css")}}
 
 
 def editor_files(site, out):
@@ -346,6 +360,8 @@ def build(out, base, themes_dir, size_text):
     files["share/index.html"] = share_page(has_wasm).encode()
     for path, data in editor_files(site, out).items():
         files["make/" + path] = data
+    for path, data in settings_files(site, out).items():
+        files["settings/" + path] = data
     files["404.html"] = not_found(base).encode()
 
     # the pictures, the site's own files, the fonts, and the check if Cinder built it
@@ -366,7 +382,7 @@ def build(out, base, themes_dir, size_text):
     pre += [p.removesuffix("index.html") for p in files if p.endswith("/index.html")]
     pre += [f for f in files if f.startswith("fonts/") and f.endswith(".woff2")]
     pre += [f for f in files if f.endswith((".zip", ".palette"))]
-    pre += [f for f in ("cinder.js", "make/files.js", "make/parts.js", "make/editor.js", "make/editor.css") if f in files]  # cinder.wasm (2 MB) is kept once the editor or share page fetched it
+    pre += [f for f in ("cinder.js", "make/files.js", "make/parts.js", "make/editor.js", "make/editor.css", "settings/conf.js", "settings/settings.js", "settings/settings.css") if f in files]  # cinder.wasm (2 MB) is kept once the editor or share page fetched it
     for kind in ("themes", "palettes"):
         for it in site[kind]:
             pre += [f"shots/{kind}/{it['id']}/{s}-big-day.png" for s in ("np", "songs")]

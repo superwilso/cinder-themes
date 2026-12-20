@@ -1,0 +1,27 @@
+<div class="hero"><div><h1>Player settings</h1>
+<p>Every setting your player has, on a bigger screen. It opens the player’s drive, and writes only the lines you change.</p></div></div>
+<section class="pad start" id="start">
+<p class="said" id="said" role="alert"></p>
+<ol class="steps">
+<li>Connect the player to this computer and turn on USB storage on it.</li>
+<li id="step-open">Open the player here. Pick the whole WALKMAN drive, not a folder on it and not the memory card.</li>
+<li>Change what you like, save, then eject the drive and unplug it.</li>
+</ol>
+<div class="row js-only"><button type="button" class="btn pri" id="open">Open the player</button><button type="button" class="btn" id="open-files">Choose the files instead</button><input type="file" id="files" accept=".conf" multiple hidden></div>
+<p class="notice js-only" id="no-drive" hidden>This browser cannot open a drive, so you copy the changed files back yourself. Chrome and Edge on a computer do it for you.</p>
+<p class="notice">Your settings stay in this browser. Nothing is sent anywhere.</p>
+<noscript><p>This page needs JavaScript.</p></noscript>
+</section>
+<div id="edit" hidden>
+<div class="tools">
+<div class="lab"><span id="ver-l">Cinder on this player</span><div class="seg" role="group" aria-labelledby="ver-l" id="ver"><button type="button" value="v4">v0.4</button><button type="button" value="v5">v0.5</button></div></div>
+<p class="dim" id="ver-note"></p>
+<input type="search" id="find" placeholder="Find a setting" aria-label="Find a setting" autocomplete="off">
+</div>
+<div class="sheet">
+<nav id="pages" aria-label="Settings pages"></nav>
+<div id="rows"></div>
+</div>
+<div class="savebar"><b id="count" role="status"></b><div class="row"><button type="button" class="btn" id="undo-all">Undo all</button><button type="button" class="btn pri" id="review">Review and save</button></div></div>
+</div>
+<dialog id="dlg" aria-labelledby="dlg-h"></dialog>

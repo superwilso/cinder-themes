@@ -18,6 +18,7 @@ cinder-host --site themes palettes OUT
 | `shots/palettes/<id>/<screen>-big-<mode>.png` | `np` and `songs` only: 4 a palette |
 | `site.json` | every theme and palette (below) |
 | `keys.json` | every key a `theme.conf` takes (below) |
+| `settings.json` | every setting of the player, for the settings page (below) |
 
 ### `site.json`
 
@@ -65,6 +66,36 @@ A list, in the order an editor should show it:
 | `layout` | the words `help` shows |
 
 `group` is one of `about colours type shape parts now_playing sizes layout`.
+
+### `settings.json`
+
+`{"v4": [...], "v5": [...]}`: the settings of each version, in the order the page shows them.
+
+```json
+{ "key": "screen_off", "page": "Power", "group": "", "label": "Screen off after", "kind": "choice", "options": [["0", "Never"], ["15", "15 s"]], "default": "30" }
+{ "key": "adv", "page": "Sound", "group": "Effects", "label": "DSEE AI", "kind": "bit", "bit": 2, "default": "0", "help": "In place of DSEE HX" }
+```
+
+- `key` is the line's name. `v5_` keys are in `cinder_v5.conf`, the rest in `cinder_settings.conf`, both at the top of the
+  player's drive. `{theme}` in a key stands for the day's theme.
+- `default` is what the player uses without the line. `also` is an older line v0.5 reads while the new one is missing.
+- `help` and `unit` (`half-db`: two to a decibel, `balance`, `%`) may be missing.
+
+| `kind` | Its value |
+|---|---|
+| `switch` | `0` or `1` |
+| `bit` | bit `bit` of a number that several settings share |
+| `choice` | the first word of one of `options` |
+| `slider` | a whole number from `lo` to `hi`, moved by `step` |
+| `bands`, `curve` | a number for each of `names`, joined by commas; a `curve` never goes down |
+| `each` | one of `options` for each of `names`, joined by commas |
+| `tools` | two to five of `options`, joined by commas, or empty |
+| `time`, `minutes` | `HH:MM`, or minutes after midnight |
+| `theme`, `colours`, `palette` | an id: one of Cinder's, or a folder in `cinder_themes` or a file in `cinder_palettes`. `empty`: may be empty |
+| `file` | a `.txt` file in `dir`, without the ending, or empty |
+
+`settings/conf.js` reads and changes the files and has no page code: `node site/settings/conf.test.mjs OUT/settings.json`
+tries it against the real list.
 
 ## The editor's module
 

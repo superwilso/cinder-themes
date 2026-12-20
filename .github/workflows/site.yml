@@ -44,6 +44,8 @@ jobs:
       - name: Put the check beside them
         run: |
           cp cinder/player/target/wasm32-unknown-unknown/wasm/cinder_wasm.wasm out/cinder.wasm
+      - name: Test the settings files' reader against Cinder's list
+        run: node site/settings/conf.test.mjs out/settings.json
       - name: Build the pages
         run: python3 site/build.py out _site --base /cinder-themes/
       - uses: actions/upload-pages-artifact@v5

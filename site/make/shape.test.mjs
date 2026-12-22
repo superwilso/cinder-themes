@@ -56,6 +56,17 @@ t = S.moveBy(T, some(T), -500, 0, io); assert.equal(S.box(some(t))[0], 0); near(
 // the group's own handles
 t = S.stretchAll(T, some(T), "e", -80, 0, io); loads(t, "narrower together");
 const b0 = S.box(some(T)), b1 = S.box(some(t)); assert.equal(b1[0], b0[0]); near(b1[2], b0[2] - 80, 14, "the group's width");
+// a line of the lock's text on any side: it loads, and its box stays where it was
+for (const [k, v] of [["title", "240,694 w432 size 27 align center"], ["time", "240,142 size 100 align center"], ["artist", "100,500 w200"]]) for (const to of ["left", "center", "right"]) {
+  const key = `layout.big.lock.${k}`, was = `format = 2\nname = T\n${key} = ${v}\n`, p = at(was, k, 4), now = io.setLine(was, key, S.textSide(v, to, p));
+  loads(now, k + " " + to); assert.deepEqual(at(now, k, 4).rect, p.rect, k + " " + to);
+}
+// a seek bar and a sign of one's own: pulled any way and any distance, the player still takes them
+for (const [k, v] of [["bar.1", "24,742 432x20 colour accent"], ["icon.1", "24,186 size 40 heart colour accent"]]) for (const hd of ["nw", "ne", "sw", "se"]) for (const [dx, dy] of [[-900, -900], [900, 900], [30, -9], [-15, 12]]) {
+  const key = `layout.big.lock.${k}`, was = `format = 2\nname = T\n${key} = ${v}\n`;
+  loads(S.stretch(was, at(was, k, 4), hd, dx, dy, io), [k, hd, dx, dy].join(" "));
+}
+t = `format = 2\nname = T\nlayout.big.icon.2 = 100,200 size 40 note\n`; assert.deepEqual(at(S.stretch(t, at(t, "icon.2"), "nw", -20, -20, io), "icon.2").rect, [80, 180, 60, 60]);
 // lining up
 t = S.align(T, some(T), "left", io); assert.equal(new Set(some(t).map((p) => p.rect[0])).size, 1);
 t = S.align(T, some(T), "middle", io); const mids = some(t).map((p) => p.rect[1] + p.rect[3] / 2); near(Math.max(...mids), Math.min(...mids), 1, "middles");

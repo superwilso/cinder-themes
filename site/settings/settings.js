@@ -180,6 +180,11 @@
       return { el: h("div", { className: "col" }, [h("div", { className: "many", role: "group", "aria-labelledby": id + "-l" }, list.map(function (c, i) { return h("label", {}, ["Button " + (i + 1), c.el]); })), note]), group: true, wide: true,
         draw: function (v) { if (note.textContent) return; var all = v ? v.split(",") : []; list.forEach(function (c, i) { c.draw(all[i] || ""); }); } };
     },
+    colour: function (s, put, id) {
+      var el = h("input", { type: "color", id: id, oninput: function () { put(el.value); } }), none = h("button", { type: "button", className: "back", textContent: "None", onclick: function () { put(""); el.focus(); } }), said = h("output");
+      none.setAttribute("aria-label", "No " + s.label.toLowerCase());
+      return { el: h("div", { className: "sl" }, [el, said, none]), draw: function (v) { if (v) el.value = v; said.textContent = v || "None"; none.hidden = !v; } };
+    },
     time: function (s, put, id) {
       var el = h("input", { type: "time", id: id, required: true, onchange: function () { if (el.value) put(s.kind === "time" ? el.value : String(+el.value.slice(0, 2) * 60 + +el.value.slice(3))); } });
       return { el: el, draw: function (v) { el.value = s.kind === "time" ? v : clock(+v); } };

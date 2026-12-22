@@ -48,6 +48,8 @@ jobs:
         run: |
           node site/make/files.test.mjs
           node site/make/shape.test.mjs out/cinder.wasm
+          node site/make/decor.test.mjs out/cinder.wasm
+          node site/make/colours.test.mjs out/cinder.wasm out/site.json
       - name: Test the settings files' reader against Cinder's list
         run: node site/settings/conf.test.mjs out/settings.json
       - name: Build the pages

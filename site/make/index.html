@@ -7,11 +7,14 @@
 <!--HEAD-->
 </head>
 <body class="ed">
+<a class="skip" href="#partbar">Skip to the parts of the screen</a>
 <header class="edtop">
 <a class="brand" id="brand" href="../">Cinder themes</a>
 <span class="who" id="who"></span>
 <div class="acts">
 <button type="button" class="btn" id="undo">Undo</button>
+<button type="button" class="btn" id="redo">Redo</button>
+<button type="button" class="btn" id="start">Start from another</button>
 <button type="button" class="btn" id="open">Open a file</button><input type="file" id="file" accept=".conf,.txt,.zip,text/plain,application/zip" multiple hidden>
 <button type="button" class="btn" id="download">Download</button>
 <button type="button" class="btn pri" id="share">Share it</button>
@@ -26,21 +29,22 @@
 <div class="seg" role="group" aria-label="Song" id="s-sample"></div>
 <button type="button" class="btn" id="several" aria-pressed="false">Select several</button>
 </div>
+<div class="screens" id="screens" role="group" aria-label="Every screen"></div>
 <div class="stage" id="stage"><div class="frame" id="frame"><canvas id="cv" width="480" height="800" role="img" aria-label="The screen, drawn from the file"></canvas><div class="boxes" id="boxes"></div></div></div>
-<div class="partbar" id="partbar"></div>
+<div class="partbar" id="partbar" tabindex="-1"></div>
 </section>
 <aside class="right" aria-label="Controls">
 <div id="panel"></div>
 <div class="filebox"><h3 id="file-h">In the file</h3>
 <div class="src"><div class="hot" id="hot" hidden></div><textarea id="src" spellcheck="false" autocomplete="off" wrap="off" aria-labelledby="file-h"></textarea></div>
 <p class="dim">Type here or use the boxes above: each changes the other.</p>
-<p class="dim" id="drag-help">Drag to move, or drag a handle to stretch. Hold Shift and draw round several to move them together. Arrow keys move 2 px, with Shift 10.</p>
-<p class="dim" id="note" role="status"></p>
+<p class="dim" id="drag-help">Drag to move, or drag a handle to stretch. Hold Shift and draw round several to move them together. Arrow keys move 2 px, with Shift 10. Tab goes to the next part, Ctrl and A chooses all, Escape lets go.</p>
+<p class="dim" id="needs"></p>
 <p class="dim" id="one-help" hidden>This copy works without internet. Share it opens GitHub, which needs it.</p>
 </div>
 </aside>
 </div>
-<div class="vbar" id="bar" role="status"></div>
+<div class="foot"><div class="vbar" id="bar" role="status" tabindex="-1"></div><p id="note" role="status"></p></div>
 <dialog id="dlg" aria-labelledby="dlg-h"></dialog>
 <noscript><p style="padding:16px">The editor needs JavaScript.</p></noscript>
 <!--TAIL-->

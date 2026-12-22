@@ -56,10 +56,11 @@
     verdict: function (t) { return call("verdict", t) || { name: "", problems: ["Cinder's check stopped on this text."] }; },
     check: function (t) { return ready().then(function () { return window.cinder.verdict(t); }); },
     names: function (t) { return call("names", t) || []; },
-    parts: function (t, screen, huge, night) { return call("parts", t, [screen, huge ? 1 : 0, night ? 1 : 0]) || []; },
+    // size: 0 Big, 1 Huge, 2 Big with the cropped cover
+    parts: function (t, screen, size, night) { return call("parts", t, [screen, +size, night ? 1 : 0]) || []; },
     // 480 x 800 ImageData, or null when the module trapped (keep the old picture)
-    draw: function (t, screen, huge, night, sample) {
-      var p = call("draw", t, [screen, huge ? 1 : 0, night ? 1 : 0, sample]);
+    draw: function (t, screen, size, night, sample) {
+      var p = call("draw", t, [screen, +size, night ? 1 : 0, sample]);
       return p === null ? null : new ImageData(new Uint8ClampedArray(inst.exports.memory.buffer, p, 480 * 800 * 4), 480, 800);
     },
     // The files of the theme's folder (FORMAT v3): the text names them, these are their bytes.

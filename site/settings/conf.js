@@ -86,6 +86,7 @@
       case "minutes": return whole(v) >= 0 && whole(v) < 1440;
       case "time": return /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
       case "theme": return ID.test(v) || (s.empty && v === "");
+      case "colour": return v === "" || /^#[0-9a-f]{6}$/.test(v); // "" is none
       case "file": return !/[\r\n\/\\]/.test(v);
       default: return ID.test(v); // colours, palette
     }

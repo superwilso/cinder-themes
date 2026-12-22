@@ -25,7 +25,7 @@ cinder-host --site themes palettes OUT
 ```json
 {
   "cinder": "0.5.0-dev",
-  "screens": [{ "id": "np", "name": "Now Playing" }],
+  "screens": [{ "id": "np", "name": "Now Playing", "pictures": true }],
   "themes": [{
     "id": "paper-soft", "name": "Paper Soft", "author": null, "about": "Light, round and centred", "version": null,
     "builtin": true, "light": true, "huge": false, "palette": "paper",
@@ -104,14 +104,15 @@ tries it against the real list.
 | Export | What |
 |---|---|
 | `alloc(n) → ptr`, `free(ptr, n)` | room for text going in (UTF-8) |
-| `draw(ptr, n, screen, huge, night, sample) → ptr` | 480 × 800 × 4 bytes, RGBA. Valid until the next `draw`. Draws whatever lines were good, even when the theme would be refused |
+| `draw(ptr, n, screen, size, night, sample) → ptr` | 480 × 800 × 4 bytes, RGBA. Valid until the next `draw`. Draws whatever lines were good, colours the player would refuse too, so a bad pick is seen where it goes wrong |
 | `verdict(ptr, n) → ptr` | JSON: `{"name": "…", "problems": ["line 3: …"]}`. No problems: the player would load it |
 | `names(ptr, n) → ptr` | JSON list of what breaks with long and unusual names. Slow (up to a second): call it when typing stops |
-| `parts(ptr, n, screen, huge, night) → ptr` | JSON list of the parts on that screen a `layout.` key places: `{"slot": "title", "key": "layout.big.title", "rect": [x, y, w, h], "value": "24,494 w368 align left size 34"}`. `value` is the line that puts it where it is now, in the theme or not |
+| `parts(ptr, n, screen, size, night) → ptr` | JSON list of the parts on that screen a `layout.` key places: `{"slot": "title", "key": "layout.big.title", "rect": [x, y, w, h], "value": "24,494 w368 align left size 34"}`. `value` is the line that puts it where it is now, in the theme or not |
 | `keys() → ptr` | `keys.json` |
 | `len() → n` | the length in bytes of the last JSON returned |
 
-- `screen` is the index in `screens`; `sample` is 0 a usual song, 1 a long title, 2 accents, 3 no cover.
+- `screen` is the index in `screens`: the gallery's six, then `settings shelf volume`, which only the editor shows
+  (`"pictures": false`, no shots). `size` is 0 Big, 1 Huge, 2 Big with the cropped cover; `sample` is 0 a usual song, 1 a long title, 2 accents, 3 no cover.
 - A trap (a panic) leaves the module unusable: make a new instance and carry on.
 - The module is Cinder's code, under PolyForm Noncommercial, not this repository's MIT. The page that uses it says so.
 
@@ -138,7 +139,7 @@ All of it is built (12-15). The editor still copes with an older module that lac
 ### Verdict
 
 ```json
-{ "name": "…", "problems": ["line 3: …"], "warnings": ["two parts overlap: title and like (big)"],
+{ "name": "…", "problems": ["line 3: …"], "warnings": ["the title and the heart overlap (big)"],
   "marks": [{ "level": "refused", "key": "layout.big.title", "slot": "title", "size": "big", "text": "…" },
             { "level": "warning", "key": "layout.big.like", "slot": "like", "size": "big", "text": "…" }] }
 ```
@@ -157,7 +158,7 @@ All of it is built (12-15). The editor still copes with an older module that lac
 | `layout.<size>.transport` | also `column x,y`: the five controls stacked, centred on x from y down (no `pitch`; `ends` still works). In the row form `pitch` is 1–240; under 56 is a warning |
 | `day.bg.to`, `night.bg.to` | `#rrggbb`: the background runs from `bg` at the top to this at the bottom |
 | `day.bg.split`, `night.bg.split` | 0–800: a hard edge at that y instead of a fade; needs `bg.to` |
-| `shape.cover` | also `circle`: the cover only; a frame and stickers go over it unmasked |
+| `shape.cover` | also `circle` (more in v4): the cover only; a frame and stickers go over it unmasked |
 | `colour.<part>` | `accent ink sub #rrggbb`, part one of `title artist rail transport toolbar times`. A `#rrggbb` is dimmed at night like a palette's colours |
 | `type.<part>.font`, `type.<part>.size` | a `type.font` word; px: title 12–72, artist 12–40, times 12–32, toolbar 12–40. A size wins over the layout's `size N` and `size.now_playing.*` |
 | `picture.sticker.1`…`4` | `file.png @ x,y`: a PNG in the folder, at most 192 × 192, at panel x 0–480, y 0–800, on Now Playing at every size |
@@ -167,7 +168,7 @@ All of it is built (12-15). The editor still copes with an older module that lac
 
 ## v3 (12-20): parts on every screen, and a theme's own files
 
-### `parts()` on all six screens
+### `parts()` on every screen
 
 Every entry carries `edit`, and may carry `also` and `fields`. An older module sends none of them: treat a missing
 `edit` as `free`.
@@ -234,3 +235,62 @@ takes files at all).
 
 `build.py` publishes each shared theme's files at `theme/<id>/files/<name>` beside its zip, and `site.json`'s `files` lists
 them, so the editor can start from a theme with its pictures.
+
+## v4 (12-22): words, boxes, shapes and prints
+
+### Your own words and boxes
+
+Six words, six boxes, three seek bars and six signs at a size, on Now Playing and the lock
+(`layout.<size>.lock.text.1`). Nothing in them takes a tap.
+
+```text
+layout.big.text.1 = 24,400 w432 size 28 align center colour ink font serif weight 600 cells "Track {n} of {count}"
+layout.big.box.1  = 0,44 480x42 fill colour accent round 8 over
+layout.big.lock.bar.1  = 24,742 432x20 style wave colour accent
+layout.big.lock.icon.1 = 24,60 size 32 heart colour accent
+```
+
+| Words | |
+|---|---|
+| `x,y wN` | the corner and the width; on the lock too, where Cinder's own lines count from the side they line up to |
+| `size N`, `align left\|center\|right`, `weight N`, `font W` | 12–160 px; a `type.title` weight; a `type.font` word, or the theme's when left out |
+| `colour C` | `accent ink sub panel line bg #rrggbb` |
+| `cells` | each letter on a card of its own; what does not fit is left off |
+| `"…"` | last on the line, 1–80 characters, no `"` inside. A ` # ` in the quotes is part of the words, not a comment |
+
+The words may hold `{title} {artist} {album} {n} {count} {kind} {clock} {date} {played} {left} {length} {next}
+{battery}`. `{next}` is the title after this one. A line of only empty fields is not drawn.
+
+| Boxes | |
+|---|---|
+| `x,y WxH` | from 1 px, so a box can be a line |
+| `fill` or `outline`, `colour C`, `round N` | |
+| `over` | over the cover; without it, behind everything |
+
+| Seek bars | |
+|---|---|
+| `x,y WxH` | from 40 × 4 to 480 × 80; the rail is a third of the height, its dot all of it |
+| `style W` | a `rail` word; the theme's `rail` when left out |
+| `colour C` | the part already played |
+
+| Signs | |
+|---|---|
+| `x,y size N`, `colour C` | a square, 12–160 px |
+| `state` | a triangle while the song plays, two bars while it is paused |
+| `heart shuffle repeat` | drawn only while the song is liked, or that is on |
+| `note headphones padlock sun moon bolt fire waves` | always drawn |
+
+`parts()` lists each with `edit` `free`. There is no deleted one: taking the line away is deleting it.
+`make/decor.js` reads and writes the lines.
+
+### New keys
+
+| Key | Value |
+|---|---|
+| `shape.cover` | 0–24, or `circle arch hexagon ticket slant diamond`. A cover under 160 px keeps its corners. In `keys.json` it is `whole` with `options` |
+| `cover.filter` | `none mono duotone halftone`: how the cover on Now Playing and the lock is printed. `duotone` and `halftone` use the page's own colours |
+| `page.pattern` | `none dots grid lines stars checks`, faint, on every page |
+| `type.title.effect` | `none shadow print outline`: what is drawn behind Now Playing's title |
+| `rail` | also `wave ticks dots` |
+
+A fade (`bg.to` without `bg.split`) must leave `ink` and `dim` readable at its foot, by the same limits as on `bg`.

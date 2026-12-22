@@ -138,6 +138,11 @@ def gallery(site):
 
 
 # ---- a theme's or palette's page
+def pictured(site):
+    """The screens a theme's page shows. The editor has more: it draws them itself."""
+    return [s for s in site["screens"] if s.get("pictures", True)]
+
+
 def swatches(item):
     out = ""
     for mode in ("day", "night"):
@@ -177,7 +182,7 @@ def theme_page(t, site):
                + f'<section class="stack tight"><h2 class="sub">If you use Flint</h2><p>Flint is a separate app for the PC. Open Themes, then Shared themes, and press Install beside {name}.</p></section>')
     meta = " ".join(x for x in [byline(t), f"Version {esc(t['version'])}." if t.get("version") else "", "Made for the Huge text size." if t.get("huge") else ""] if x)
     figs = ""
-    for s in site["screens"]:
+    for s in pictured(site):
         figs += "<figure>" + "".join(img("../../", "themes", tid, t["name"], s["id"], s["name"], z, m, z == "big" and m == "day")
                                       for m in ("day", "night") for z in ("big", "huge")) + f'<figcaption>{esc(s["name"])}</figcaption></figure>'
     body = f"""<div class="split"><div class="side">
@@ -256,7 +261,8 @@ def editor_data(site):
     """What the editor needs from site.json: the screens, and every theme's and palette's file."""
     d = {"screens": site["screens"],
          "themes": [{**{k: t[k] for k in ("id", "name", "builtin", "conf")}, "files": t.get("files", [])} for t in site["themes"]],
-         "palettes": [{k: p[k] for k in ("id", "name", "conf")} for p in site["palettes"]]}
+         "notice": V05_NOTICE,
+         "palettes": [{k: p[k] for k in ("id", "name", "builtin", "conf")} for p in site["palettes"]]}
     return inline_json(d)
 
 
@@ -274,31 +280,35 @@ def settings_files(site, out):
     return {"index.html": html_.encode(), **{f: (here / f).read_bytes() for f in ("conf.js", "settings.js", "settings.css")}}
 
 
+# The editor's scripts, in the order they load.
+EDITOR_JS = ("files.js", "shape.js", "decor.js", "colours.js", "parts.js", "live.js", "top.js", "editor.js")
+
+
 def editor_files(site, out):
     """make/: the editor. Its page is site/make/index.html with the data inline."""
     if not (out / "cinder.wasm").is_file():
         return {"index.html": make_page().encode()}
-    html_ = (HERE / "make" / "index.html").read_text()
+    make = HERE / "make"
     head = '<link rel="stylesheet" href="../style.css">\n<link rel="stylesheet" href="editor.css">\n<script src="../site.js"></script>'
-    tail = (f'<script id="data" type="application/json">{editor_data(site)}</script>\n'
-            '<script src="../cinder.js"></script>\n<script src="files.js"></script>\n<script src="shape.js"></script>\n<script src="parts.js"></script>\n<script src="editor.js"></script>')
-    return {"index.html": html_.replace("<!--HEAD-->", head).replace("<!--TAIL-->", tail).encode(),
-            "files.js": (HERE / "make" / "files.js").read_bytes(), "shape.js": (HERE / "make" / "shape.js").read_bytes(), "parts.js": (HERE / "make" / "parts.js").read_bytes(), "editor.js": (HERE / "make" / "editor.js").read_bytes(), "editor.css": (HERE / "make" / "editor.css").read_bytes()}
+    tail = "\n".join([f'<script id="data" type="application/json">{editor_data(site)}</script>', '<script src="../cinder.js"></script>']
+                     + [f'<script src="{f}"></script>' for f in EDITOR_JS])
+    page_ = (make / "index.html").read_text().replace("<!--HEAD-->", head).replace("<!--TAIL-->", tail)
+    return {"index.html": page_.encode(), **{f: (make / f).read_bytes() for f in (*EDITOR_JS, "editor.css")}}
 
 
 def one_file(site, out):
     """cinder-theme-editor.html: the editor with everything inline, for Flint and for no internet."""
     def inline(text):  # never let the content close its own tag
         return re.sub(r"</(script|style)", r"<\\/\1", text, flags=re.I)
+    make = HERE / "make"
     css = (HERE / "assets" / "style.css").read_text()
     for f in sorted((HERE / "fonts").glob("*.woff2")):
         css = css.replace(f"url(fonts/{f.name})", "url(data:font/woff2;base64," + base64.b64encode(f.read_bytes()).decode() + ")")
-    head = "<style>" + inline(css) + "\n" + inline((HERE / "make" / "editor.css").read_text()) + "</style>"
+    head = "<style>" + inline(css) + "\n" + inline((make / "editor.css").read_text()) + "</style>"
     wasm = base64.b64encode((out / "cinder.wasm").read_bytes()).decode()
-    tail = (f'<script id="data" type="application/json">{editor_data(site)}</script>\n<script>window.CINDER_ONEFILE=1;window.CINDER_WASM="{wasm}"</script>\n'
-            f'<script>{inline((HERE / "cinder.js").read_text())}</script>\n<script>{inline((HERE / "make" / "files.js").read_text())}</script>\n<script>{inline((HERE / "make" / "shape.js").read_text())}</script>\n<script>{inline((HERE / "make" / "parts.js").read_text())}</script>\n'
-            f'<script>{inline((HERE / "make" / "editor.js").read_text())}</script>')
-    return (HERE / "make" / "index.html").read_text().replace("<!--HEAD-->", head).replace("<!--TAIL-->", tail).replace('href="../"', f'href="{SITE_URL}"').encode()
+    tail = "\n".join([f'<script id="data" type="application/json">{editor_data(site)}</script>', f'<script>window.CINDER_ONEFILE=1;window.CINDER_WASM="{wasm}"</script>']
+                     + [f"<script>{inline(f.read_text())}</script>" for f in (HERE / "cinder.js", *(make / f for f in EDITOR_JS))])
+    return (make / "index.html").read_text().replace("<!--HEAD-->", head).replace("<!--TAIL-->", tail).replace('href="../"', f'href="{SITE_URL}"').encode()
 
 
 def not_found(root):
@@ -309,7 +319,7 @@ def not_found(root):
 # ---------------------------------------------------------------- the whole site
 def check_site(site, out):
     """Everything from Cinder is checked before it goes into a path or a style."""
-    ids = [s["id"] for s in site["screens"]]
+    ids = [s["id"] for s in pictured(site)]
     for kind, screens, sizes in (("themes", ids, ("big", "huge")), ("palettes", ("np", "songs"), ("big",))):
         for it in site[kind]:
             if not ID_RE.match(it["id"]):

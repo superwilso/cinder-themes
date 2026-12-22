@@ -104,6 +104,7 @@
   }
 
   // ---------------------------------------------------------------- IndexedDB: the files kept between visits
+  // The theme that is open keeps its files under their names; an earlier one under "id/name" (a name holds no slash).
   // Every call resolves; ok is false when the browser has no IndexedDB or refuses it.
   var dbp = null;
   function db() {
@@ -130,14 +131,21 @@
       });
     });
   }
+  function drop(which, then) { // deletes the keys `which` picks, then goes on in the same step
+    return tx("readwrite", function (s) {
+      var q = s.getAllKeys();
+      q.onsuccess = function () { q.result.filter(which).forEach(function (k) { s.delete(k); }); if (then) then(s); };
+    });
+  }
   var store = {
-    all: function () { // {ok, files: {name: Uint8Array}}
+    all: function (from) { // {ok, files: {name: Uint8Array}}, of an earlier theme when `from` is "id/"
+      from = from || "";
       return db().then(function (d) {
         if (!d) return { ok: false, files: {} };
         return new Promise(function (res) {
           try {
             var files = {}, c = d.transaction("files").objectStore("files").openCursor();
-            c.onsuccess = function () { var x = c.result; if (x) { files[x.key] = x.value instanceof Uint8Array ? x.value : new Uint8Array(x.value); x.continue(); } else res({ ok: true, files: files }); };
+            c.onsuccess = function () { var x = c.result; if (x) { if (x.key.indexOf(from) === 0 && x.key.indexOf("/", from.length) < 0) files[x.key.slice(from.length)] = x.value instanceof Uint8Array ? x.value : new Uint8Array(x.value); x.continue(); } else res({ ok: true, files: files }); };
             c.onerror = function () { res({ ok: false, files: {} }); };
           } catch (e) { res({ ok: false, files: {} }); }
         });
@@ -145,7 +153,11 @@
     },
     put: function (name, bytes) { return tx("readwrite", function (s) { return s.put(bytes, name); }); },
     del: function (name) { return tx("readwrite", function (s) { return s.delete(name); }); },
-    clear: function () { return tx("readwrite", function (s) { return s.clear(); }); }
+    clear: function () { return drop(function (k) { return k.indexOf("/") < 0; }); },
+    keep: function (id, files, ids) { // an earlier theme's, and nothing of one that is no longer in `ids`
+      return drop(function (k) { var i = k.indexOf("/"); return i >= 0 && (k.slice(0, i) === id || ids.indexOf(k.slice(0, i)) < 0); }, function (s) { Object.keys(files).forEach(function (n) { s.put(files[n], id + "/" + n); }); });
+    },
+    kept: function (id) { return store.all(id + "/").then(function (r) { return r.files; }); }
   };
 
   root.CinderFiles = { MAX_ENTRIES: MAX_ENTRIES, MAX_BYTES: MAX_BYTES, nameOk: nameOk, cleanName: cleanName, freeName: freeName, crc: crc, zip: zip, readZip: readZip, store: store };

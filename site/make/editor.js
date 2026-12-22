@@ -44,10 +44,11 @@
     return t.slice(0, m.index) + t.slice(end);
   }
   function lineNo(t, k) { var m = lineRe(k).exec(t); return m ? t.slice(0, m.index).split("\n").length - 1 : -1; }
-  function eff(key) { // the value in force: the file's, else its palette's, else Cinder's
-    var v = get(S.text, key);
+  function eff(key, t) { // the value in force: the file's, else its palette's, else Cinder's
+    if (t == null) t = S.text;
+    var v = get(t, key);
     if (v != null) return v;
-    var p = get(S.text, "palette");
+    var p = get(t, "palette");
     if (p && /^(day|night)\./.test(key)) {
       var pal = D.palettes.filter(function (x) { return x.id === p; })[0], pv = pal && get(pal.conf, key);
       if (pv != null) return pv;
@@ -87,8 +88,8 @@
   }
 
   // ---------------------------------------------------------------- parts: a layout line, field by field
-  var XY = /(-?\d+),(-?\d+)/, BARE = /^((?:(?:split|remaining|none)\s+)?)(\d+)(?=\s|$)/, WTOK = /\bw(\d+)/, WH = /(\d+)x(\d+)/,
-    CSZ = /^(cover\s+)?(\d+)(?=\s*@)/, SZ = /\bsize\s+(\d+)/, PITCH = /\bpitch\s+(\d+)/, AL = /\balign\s+(left|center|right)/;
+  var SH = window.CinderShape, XY = SH.XY, BARE = SH.BARE, WTOK = SH.WTOK, WH = SH.WH, CSZ = SH.CSZ, SZ = SH.SZ, PITCH = SH.PITCH, AL = SH.AL, move = SH.move; // shape.js
+  var IO = { get: get, setLine: setLine, eff: function (t, k) { return eff(k, t); }, key: function (k) { return KEYMAP[k]; }, words: function (p, id, v) { return wordsLine(p, id, v); } };
   var PART = {
     page: ["Cover", "The cover, and the corner its lyrics button sits in."], title: ["Title and artist", "A title that does not fit slides past."],
     like: ["Like", "The heart."], rail: ["Seek bar", "Where the song's position is shown and set."], times: ["Times", "Played and left under the seek bar."],
@@ -99,7 +100,7 @@
     "row.more": ["Menu dots", "The three dots that open a song's menu."], "row.playing": ["Playing mark", "How the list shows the song that is playing."],
     "return": ["Return bar", "The bar that leads back to Now Playing."], "return.up": ["Return arrow", "The small arrow on the return bar."], "return.cover": ["Return cover", "The cover on the return bar."],
     "return.play": ["Return play button", "Play and pause on the return bar."], "return.lines": ["Return text", "What the return bar says, in order."], "return.progress": ["Return progress", "A thin line that shows how far the song is."],
-    "places.tiles": ["Tiles", "The large places at the top."], "places.list": ["List", "The places under the tiles."],
+    "places.title": ["Places title", "The word at the top. None hides it."], "places.tiles": ["Tiles", "The large places at the top."], "places.list": ["List", "The places under the tiles."],
     extras: ["Extras", "Shuffle, like and repeat."], time: ["Time", "The clock on the lock screen."], date: ["Date", "Today, under the time."], artist: ["Artist", "Under the title."], hint: ["Unlock hint", "The line at the foot."]
   };
   function slotOf(p) { return p.slot; }
@@ -120,24 +121,6 @@
     { id: "pitch", label: "Spacing", get: function (v) { var m = PITCH.exec(v); return m && +m[1]; }, set: function (v, n) { return v.replace(PITCH, "pitch " + n); } }
   ];
   function textSlot(key) { return /\.(title|lock\.(time|date|title|artist))$/.test(key); }
-  function move(v, dx, dy) {
-    if (XY.test(v)) return v.replace(XY, function (_, a, b) { return Math.max(0, +a + dx) + "," + Math.max(0, +b + dy); });
-    return dy ? v.replace(BARE, function (_, a, n) { return a + Math.max(0, +n + dy); }) : v;
-  }
-  function resizable(v) { return WTOK.test(v) || WH.test(v) || CSZ.test(v); }
-  // a drag from rect r0 and line v0: mode "move", or the corner "nw" "ne" "sw" "se"
-  function dragged(v0, r0, key, mode, dx, dy) {
-    if (mode === "move") return move(v0, dx, dy);
-    var west = mode[1] === "w", north = mode[0] === "n", v = v0, nw = Math.max(44, r0[2] + (west ? -dx : dx)), nh = r0[3];
-    var ratio = /\.lock\./.test(key) ? { left: 0, center: 0.5, right: 1 }[(AL.exec(v0) || [0, "left"])[1]] : 0, sx = 0, sy = 0;
-    if (WTOK.test(v)) v = v.replace(WTOK, "w" + nw);
-    else if (WH.test(v)) { nh = Math.max(44, r0[3] + (north ? -dy : dy)); v = v.replace(WH, nw + "x" + nh); }
-    else if (CSZ.test(v)) { nh = nw; v = v.replace(CSZ, function (_, a) { return (a || "") + nw; }); }
-    else return v0;
-    sx = (west ? r0[2] - nw : 0) + ratio * (nw - r0[2]);
-    if (nh !== r0[3] && north) sy = r0[3] - nh;
-    return move(v, Math.round(sx), Math.round(sy));
-  }
   function own(p) { return get(S.text, p.key) || p.value; } // the file's own words for it, else the line Cinder works out
   function part(slot) { return P.filter(function (p) { return p.slot === slot; })[0]; }
   function anyPart(slot) { return CP.all.filter(function (p) { return p.slot === slot && mode(p) === "words"; })[0]; } // a words part stays editable when its line says none
@@ -335,6 +318,7 @@
   function buildPanel() {
     var panel = $("panel"); ctls = [];
     panel.replaceChildren();
+    if (many.length > 1) { panel.append(manyPanel()); $("drag-help").hidden = false; reconcile(); syncAll(); marks(); S.key = null; placeHot(); return; }
     if (S.sel.k === "part") {
       var p = part(S.sel.slot) || anyPart(S.sel.slot);
       if (p && mode(p) === "style") { S.hl = p.slot; S.sel = { k: "group", id: (KEYMAP[p.key] || {}).group || "parts" }; } // a style part is its key's own control
@@ -342,17 +326,18 @@
     }
     if (S.sel.k === "group") { S.key = null; panel.append(groupPanel(S.sel.id)); }
     var cp = S.sel.k === "part" && part(S.sel.slot);
-    $("drag-help").hidden = !((cp && mode(cp) === "free") || (S.stk && S.sel.k === "group"));
-    syncAll(); marks(); if (S.key) aim(S.key); else placeHot();
+    $("drag-help").hidden = !((cp && SH.handles(cp).length) || (cp && mode(cp) === "free") || (S.stk && S.sel.k === "group"));
+    reconcile(); syncAll(); marks(); if (S.key) aim(S.key); else placeHot(); // reconcile: the boxes and handles show the new choice
   }
   function syncAll() { ctls.forEach(function (f) { f(); }); }
   function aim(key) { S.key = key; S.prob = null; placeHot(); var i = lineNo(S.text, key); if (i >= 0 && (i * 22 < ta.scrollTop || i * 22 > ta.scrollTop + 200)) ta.scrollTop = Math.max(0, i * 22 - 80); placeHot(); }
   function select(sel, scroll) {
-    S.sel = sel; S.hl = null; S.stk = 0; buildPanel();
+    S.sel = sel; S.hl = null; S.stk = 0; many = []; buildPanel();
     if (scroll && matchMedia("(max-width:900px)").matches) $("panel").scrollIntoView();
   }
   function pick(p, focus) { // a part chosen on the preview or in the list: free and words show their panel, style opens its key's own control
-    if (mode(p) !== "style") { if (!(S.sel.k === "part" && S.sel.slot === p.slot)) select({ k: "part", slot: p.slot }, focus); return; }
+    many = many.length > 1 ? [] : many;
+    if (mode(p) !== "style") { select({ k: "part", slot: p.slot }, focus); return; }
     S.stk = 0; S.sel = { k: "group", id: (KEYMAP[p.key] || {}).group || "parts" }; S.hl = p.slot; buildPanel();
     if (!focus) return;
     var el = $("panel").querySelector('[data-key="' + p.key + '"]'), c = el && el.querySelector(".fld input,.fld select,.fld button");
@@ -381,7 +366,7 @@
     leftItems.parts.forEach(function (b) { b.setAttribute("aria-current", onPart(b.dataset.slot)); var p = part(b.dataset.slot); if (p) b.lastChild.textContent = shown(p); });
   }
   function rectCss(r) { return "left:" + r[0] / 4.8 + "%;top:" + r[1] / 8 + "%;width:" + r[2] / 4.8 + "%;height:" + r[3] / 8 + "%"; }
-  function onPart(slot) { return (S.sel.k === "part" && S.sel.slot === slot) || S.hl === slot; }
+  function onPart(slot) { return many.length > 1 ? many.indexOf(slot) >= 0 : (S.sel.k === "part" && S.sel.slot === slot) || S.hl === slot; }
   function reconcile() { // the parts' list and boxes; rebuilt only when the set of parts changes
     var sig = S.screen + P.map(function (p) { return p.slot + mode(p) + (p.also || []).length; }).join();
     if (sig !== partSig) {
@@ -389,17 +374,18 @@
       if (P.length) pg.append(h("h3", { text: "Parts of " + D.screens[S.screen].name }));
       P.forEach(function (p) {
         var md = mode(p), nm = pname(p.slot);
-        var b = item(nm, function () { pick(p, true); }); b.dataset.slot = p.slot; leftItems.parts.push(b); pg.append(b);
+        var b = item(nm, function (e) { if (md === "free" && (e.shiftKey || e.ctrlKey || e.metaKey || several)) toggle(p.slot); else pick(p, true); }); b.dataset.slot = p.slot; leftItems.parts.push(b); pg.append(b);
         var mk = function (label) {
-          var box = h("div", { class: "box" + (md === "free" ? "" : " w"), tabindex: 0, role: "button", "aria-label": label }, md === "free" ? ["nw", "ne", "sw", "se"].map(function (c) { return h("i", { class: c, "data-h": c }); }) : []);
+          var box = h("div", { class: "box" + (md === "free" ? "" : " w"), tabindex: 0, role: "button", "aria-label": label });
           if (md === "free") {
-            box.addEventListener("pointerdown", function (e) { grab(e, p.slot, e.target.dataset.h || "move"); });
+            box.addEventListener("pointerdown", function (e) { grab(e, p.slot); }); box.addEventListener("mousedown", noFocus);
             box.addEventListener("keydown", function (e) { nudge(e, p.slot); });
           } else {
             box.addEventListener("click", function () { pick(p, true); });
             box.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(p, true); } });
           }
           box.addEventListener("focus", function () {
+            if (hush || several || (many.length > 1 && many.indexOf(p.slot) >= 0)) return; // one of several: they stay chosen
             if (md === "style") { if (S.hl !== p.slot) { S.hl = p.slot; reconcile(); marks(); } } // the control opens on Enter or a click, so Tab never jumps
             else if (!(S.sel.k === "part" && S.sel.slot === p.slot)) select({ k: "part", slot: p.slot });
           });
@@ -414,31 +400,123 @@
       var b = boxes[p.slot], r = p.rect;
       b.style.cssText = rectCss(r);
       (alsoBoxes[p.slot] || []).forEach(function (x, i) { var q = (p.also || [])[i]; if (q) x.style.cssText = rectCss(q); });
-      b.classList.toggle("on", onPart(p.slot)); b.classList.toggle("rs", mode(p) === "free" && resizable(p.value));
+      b.classList.toggle("on", onPart(p.slot)); 
       (alsoBoxes[p.slot] || []).forEach(function (x) { x.classList.toggle("on", onPart(p.slot)); });
     });
-    stickers();
+    stickers(); placeGrips();
   }
   function screenChanged() {
     P = liveParts(S.text, S.screen, S.huge, S.night);
-    S.hl = null;
+    S.hl = null; many = [];
     if (S.sel.k === "part" && !part(S.sel.slot) && !anyPart(S.sel.slot)) { var t = part("title") || P[0]; S.sel = t ? { k: "part", slot: t.slot } : { k: "group", id: "colours" }; }
     buildPanel(); changed();
   }
-  function grab(e, slot, mode) {
-    e.preventDefault(); e.stopPropagation();
-    var p = part(slot), f = $("boxes").getBoundingClientRect().width / 480, x0 = e.clientX, y0 = e.clientY, v0 = own(p), r0 = p.rect.slice(), key = p.key, gid = "drag" + (++gesture), el = e.target;
-    if (!(S.sel.k === "part" && S.sel.slot === slot)) select({ k: "part", slot: slot });
-    boxes[slot].focus(); el.setPointerCapture(e.pointerId);
-    function mv(ev) { var nv = dragged(v0, r0, key, mode, Math.round((ev.clientX - x0) / f), Math.round((ev.clientY - y0) / f)); if (nv !== v0 || get(S.text, key) != null) edit(setLine(S.text, key, nv), gid, true); }
-    el.addEventListener("pointermove", mv);
-    el.addEventListener("pointerup", function up() { el.removeEventListener("pointermove", mv); el.removeEventListener("pointerup", up); });
+
+  // ---------------------------------------------------------------- choosing, moving and stretching: one part, or several with their stickers
+  // Shift and a drag draws round parts; Shift or Ctrl and a click adds or drops one; "Select several" does the same for a finger.
+  var many = [], several = false, hush = false, lassoEl = null; // many: the parts ("title") and stickers ("st1") chosen together, two or more
+  var grips = h("div", { class: "grips", hidden: true, "aria-hidden": "true" }, SH.ALL.map(function (c) { return h("i", { class: c, "data-h": c }); }));
+  grips.addEventListener("pointerdown", function (e) { if (e.target.dataset.h) grip(e, e.target.dataset.h); });
+  function thing(id) { // a part, or a sticker in a part's shape
+    var m = /^st(\d)$/.exec(id); if (!m) return part(id);
+    var st = FSUP && D.screens[S.screen].id === "np" && stickerAt(+m[1]), sz = st && pngSize(FILES[st.name]);
+    return sz ? { sticker: true, slot: id, key: "picture.sticker." + m[1], value: get(S.text, "picture.sticker." + m[1]), rect: [st.x, st.y, sz[0], sz[1]] } : null;
   }
-  function nudge(e, slot) {
-    var d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key], p = part(slot);
-    if (!d || !p || e.altKey) return; // Alt and an arrow walks to the next part (parts.js)
-    e.preventDefault(); var n = e.shiftKey ? 10 : 2;
-    edit(setLine(S.text, p.key, move(own(p), d[0] * n, d[1] * n)), "arrow:" + slot);
+  function things(ids) { return ids.map(thing).filter(function (p) { return p && p.rect; }); }
+  function movable() { return P.filter(function (p) { return mode(p) === "free" && SH.goes(p.value).y; }).map(function (p) { return p.slot; }).concat([1, 2, 3, 4].map(function (n) { return "st" + n; }).filter(thing)); }
+  function thingName(id) { return /^st\d$/.test(id) ? "Sticker " + id[2] : pname(id); }
+  function boxOf(id) { return /^st\d$/.test(id) ? stBoxes[id[2]] : boxes[id]; }
+  function one(id) { if (/^st\d$/.test(id)) { many = []; selectSticker(+id[2]); } else select({ k: "part", slot: id }); }
+  function nowChosen() { return many.length > 1 ? many : S.stk ? ["st" + S.stk] : S.sel.k === "part" ? [S.sel.slot] : []; }
+  function choose(ids) {
+    var ok = movable(); ids = ids.filter(function (id, i) { return ok.indexOf(id) >= 0 && ids.indexOf(id) === i; });
+    if (ids.length < 2) { many = []; if (ids.length) one(ids[0]); else select({ k: "group", id: "colours" }); return; }
+    many = ids; S.stk = 0; S.hl = null; buildPanel();
+  }
+  function toggle(id) {
+    var c = nowChosen(), i = c.indexOf(id); choose(i < 0 ? c.concat([id]) : c.filter(function (x) { return x !== id; }));
+    var now = nowChosen(), b = boxOf(now.indexOf(id) >= 0 ? id : now[0]); // the arrow keys go on moving what is still chosen
+    hush = true; if (b) b.focus(); hush = false;
+  }
+  function noFocus(e) { e.preventDefault(); } // grab and toggle put the focus where it belongs; the browser would put it on what was clicked
+  function follow(e, on, done) { // the drag, in the panel's own pixels; on the window, for a box may be redrawn under the finger
+    var f = $("boxes").getBoundingClientRect().width / 480, x0 = e.clientX, y0 = e.clientY, far = false;
+    function mv(ev) {
+      if (ev.pointerId !== e.pointerId) return;
+      var dx = Math.round((ev.clientX - x0) / f), dy = Math.round((ev.clientY - y0) / f);
+      if (!far && Math.abs(dx) + Math.abs(dy) < 3) return;
+      far = true; on(dx, dy);
+    }
+    function up(ev) {
+      if (ev.pointerId !== e.pointerId) return;
+      ["pointermove", "pointerup", "pointercancel"].forEach(function (n, i) { window.removeEventListener(n, i ? up : mv); });
+      done(far);
+    }
+    ["pointermove", "pointerup", "pointercancel"].forEach(function (n, i) { window.addEventListener(n, i ? up : mv); });
+  }
+  function grab(e, id) {
+    if (e.button) return;
+    e.preventDefault(); e.stopPropagation();
+    if (e.ctrlKey || e.metaKey) { toggle(id); return; }
+    var mine = nowChosen().indexOf(id) >= 0;
+    if (e.shiftKey || (several && !mine)) { lasso(e, function () { toggle(id); }); return; }
+    if (!mine) one(id);
+    hush = true; var b = boxOf(id); if (b) b.focus(); hush = false;
+    var ids = nowChosen(), list = things(ids), t0 = S.text, gid = "drag" + (++gesture);
+    follow(e, function (dx, dy) { edit(SH.moveBy(t0, list, dx, dy, IO), gid, true); }, function (far) {
+      if (!far && several) toggle(id); else if (!far && ids.length > 1) one(id);
+    });
+  }
+  function grip(e, hd) {
+    if (e.button) return;
+    e.preventDefault(); e.stopPropagation();
+    var list = things(nowChosen()), t0 = S.text, gid = "drag" + (++gesture); if (!list.length) return;
+    follow(e, function (dx, dy) { edit(list.length > 1 ? SH.stretchAll(t0, list, hd, dx, dy, IO) : SH.stretch(t0, list[0], hd, dx, dy, IO), gid, true); }, function () { if (S.sel.k === "part" || many.length > 1) buildPanel(); });
+  }
+  function lasso(e, click) { // a rectangle drawn on the screen: what is wholly inside it joins
+    if (e.button || !movable().length) return;
+    e.preventDefault();
+    var fr = $("boxes").getBoundingClientRect(), f = fr.width / 480, x0 = (e.clientX - fr.left) / f, y0 = (e.clientY - fr.top) / f, r = null, had = e.shiftKey || several ? nowChosen() : [];
+    follow(e, function (dx, dy) {
+      r = [Math.min(x0, x0 + dx), Math.min(y0, y0 + dy), Math.abs(dx), Math.abs(dy)];
+      if (!lassoEl) $("boxes").append(lassoEl = h("div", { class: "lasso" }));
+      lassoEl.style.cssText = rectCss(r);
+    }, function (far) {
+      if (lassoEl) { lassoEl.remove(); lassoEl = null; }
+      if (!far) { if (click) click(); return; }
+      choose(had.concat(movable().filter(function (id) { return SH.inside(thing(id).rect, [r[0] - 2, r[1] - 2, r[2] + 4, r[3] + 4]); })));
+    });
+  }
+  function placeGrips() {
+    var list = things(nowChosen()), hs = list.length > 1 ? SH.ALL : list.length && !list[0].sticker ? SH.handles(list[0]) : [];
+    grips.hidden = !hs.length; if (!hs.length) return;
+    grips.className = "grips" + (list.length > 1 ? " all" : ""); grips.style.cssText = rectCss(SH.box(list));
+    [].forEach.call(grips.children, function (i) { i.hidden = hs.indexOf(i.dataset.h) < 0; });
+  }
+  function nudge(e, id) {
+    var d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+    if ((e.key === "Enter" || e.key === " ") && (several || e.shiftKey)) { e.preventDefault(); toggle(id); return; }
+    if (!d || e.altKey) return; // Alt and an arrow walks to the next part (parts.js)
+    e.preventDefault(); var n = e.shiftKey ? 10 : 2, ids = many.indexOf(id) >= 0 ? many : [id];
+    edit(SH.moveBy(S.text, things(ids), d[0] * n, d[1] * n, IO), "arrow:" + ids.join());
+  }
+  function manyPanel() {
+    var root = h("div", { class: "panel" }), ids = many.slice(), now = function () { return things(ids); };
+    var b = function (text, on, off) { return h("button", { type: "button", class: "btn", text: text, disabled: !!off, onclick: on }); };
+    var up = function (how) { return function () { edit(SH.align(S.text, now(), how, IO), "align:" + how + (++gesture)); }; };
+    var sp = function (across) { return function () { edit(SH.spread(S.text, now(), across, IO), "spread" + (++gesture)); }; };
+    root.append(h("div", {}, [h("h2", { text: ids.length + " parts chosen" }), h("p", { class: "dim", text: ids.map(thingName).join(", ") })]),
+      h("div", { class: "fld" }, [h("span", { text: "Line up" }), h("div", { class: "btns", role: "group", "aria-label": "Line up" }, [["Left", "left"], ["Centre", "centre"], ["Right", "right"], ["Top", "top"], ["Middle", "middle"], ["Bottom", "bottom"]].map(function (x) { return b(x[0], up(x[1])); }))]),
+      h("div", { class: "fld" }, [h("span", { text: "Same space between" }), h("div", { class: "btns", role: "group", "aria-label": "Same space between" }, [b("Across", sp(true), ids.length < 3), b("Down", sp(false), ids.length < 3)])]),
+      h("div", { class: "btns" }, [
+        b("Put them back", function () { edit(now().filter(function (p) { return !p.sticker; }).reduce(function (t, p) { return delLine(t, p.key); }, S.text), "back" + (++gesture)); }),
+        b("Delete them", delMany), b("Let go", function () { select({ k: "group", id: "colours" }); })]));
+    return root;
+  }
+  function delMany() {
+    var list = things(many).filter(function (p) { return p.sticker || CP.canDelete(p); });
+    var t = list.reduce(function (t2, p) { return p.sticker ? delLine(t2, p.key) : setLine(t2, p.key, "none"); }, S.text);
+    edit(t, "del" + (++gesture)); select({ k: "group", id: "colours" });
   }
 
   // ---------------------------------------------------------------- the file view and the verdict bar
@@ -500,10 +578,6 @@
   function stickerAt(n) { var v = get(S.text, "picture.sticker." + n), m = v && STK.exec(v); return m && { name: m[1], x: +m[2], y: +m[3] }; }
   function onPanel(x, y, w, hh) { return [Math.max(0, Math.min(480 - w, x)), Math.max(0, Math.min(800 - hh, y))]; }
   function firstPlace(n, w, hh) { return onPanel([24, 456 - w, 24, 456 - w][n - 1], [24, 24, 776 - hh, 776 - hh][n - 1], w, hh); } // the four corners, a little in
-  function moveSticker(n, x, y, group, sticky) {
-    var st = stickerAt(n), sz = st && pngSize(FILES[st.name]); if (!sz) return;
-    var q = onPanel(x, y, sz[0], sz[1]); edit(setLine(S.text, "picture.sticker." + n, st.name + " @ " + q[0] + "," + q[1]), group, sticky);
-  }
   function selectSticker(n) {
     if (S.stk === n && S.sel.k === "group") return;
     S.stk = n; S.hl = null; S.sel = { k: "group", id: (KEYMAP["picture.sticker." + n] || {}).group || "parts" }; buildPanel(); stickers();
@@ -516,24 +590,14 @@
       if (!box) { box = stBoxes[n] = makeSticker(n); sb.append(box); }
       box.style.cssText = rectCss([st.x, st.y, sz[0], sz[1]]);
       box.setAttribute("aria-label", "Sticker " + n + ", " + st.name + ", across " + st.x + " down " + st.y + ". Arrow keys move it, with Shift 10 pixels.");
-      box.classList.toggle("on", S.stk === n);
+      box.classList.toggle("on", many.length > 1 ? many.indexOf("st" + n) >= 0 : S.stk === n);
     }
   }
   function makeSticker(n) {
     var box = h("div", { class: "box st", tabindex: 0, role: "button" });
-    box.addEventListener("focus", function () { selectSticker(n); });
-    box.addEventListener("keydown", function (e) {
-      var d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key], st = stickerAt(n); if (!d || !st || e.altKey) return;
-      e.preventDefault(); var k = e.shiftKey ? 10 : 2; moveSticker(n, st.x + d[0] * k, st.y + d[1] * k, "arrow:st" + n);
-    });
-    box.addEventListener("pointerdown", function (e) {
-      var st = stickerAt(n); if (!st) return;
-      e.preventDefault(); e.stopPropagation(); selectSticker(n); box.focus(); box.setPointerCapture(e.pointerId);
-      var f = $("boxes").getBoundingClientRect().width / 480, x0 = e.clientX, y0 = e.clientY, gid = "drag" + (++gesture);
-      function mv(ev) { moveSticker(n, st.x + Math.round((ev.clientX - x0) / f), st.y + Math.round((ev.clientY - y0) / f), gid, true); }
-      box.addEventListener("pointermove", mv);
-      box.addEventListener("pointerup", function up() { box.removeEventListener("pointermove", mv); box.removeEventListener("pointerup", up); });
-    });
+    box.addEventListener("focus", function () { if (!(hush || several || many.indexOf("st" + n) >= 0)) one("st" + n); });
+    box.addEventListener("keydown", function (e) { nudge(e, "st" + n); });
+    box.addEventListener("pointerdown", function (e) { grab(e, "st" + n); }); box.addEventListener("mousedown", noFocus);
     return box;
   }
 
@@ -682,9 +746,11 @@
       segs("s-sample", "Song", ["Usual song", "Long title", "Accents", "No cover"], function () { return S.sample; }, function (i) { S.sample = i; changed(); upd[2](); })
     ];
     upd.forEach(function (f) { f(); });
-    $("boxes").after(h("div", { class: "boxes", id: "sboxes" }));
+    $("boxes").after(h("div", { class: "boxes", id: "sboxes" }), h("div", { class: "boxes", id: "gboxes" }, [grips]));
+    $("stage").addEventListener("pointerdown", function (e) { if (!e.defaultPrevented && (!/\bbox\b/.test(e.target.className) || e.shiftKey)) lasso(e, function () { select({ k: "group", id: "colours" }); }); });
+    $("several").onclick = function () { several = !several; this.setAttribute("aria-pressed", several); };
     buildLeft(); P = liveParts(S.text, S.screen, S.huge, S.night);
-    CP.init({ S: function () { return S; }, selSlot: function () { return S.sel.k === "part" ? S.sel.slot : S.hl; }, any: anyPart, h: h, P: function () { return P; }, part: part, own: own, name: pname, get: get, setLine: setLine, delLine: delLine, edit: edit,
+    CP.init({ S: function () { return S; }, selSlot: function () { return many.length > 1 ? null : S.sel.k === "part" ? S.sel.slot : S.hl; }, many: function () { return many; }, manyName: thingName, delMany: delMany, all: function () { choose(movable()); }, any: anyPart, h: h, P: function () { return P; }, part: part, own: own, name: pname, get: get, setLine: setLine, delLine: delLine, edit: edit,
       select: select, focusBox: function (s) { if (boxes[s]) boxes[s].focus(); }, KEYMAP: KEYMAP, verdict: cinder.verdict, check: cinder.names, names: function () { return names; } });
     var t = part("title") || P[0]; S.sel = t ? { k: "part", slot: t.slot } : { k: "group", id: "colours" };
     ta.value = S.text; reconcile(); buildPanel(); fit(); render();

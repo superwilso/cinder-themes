@@ -184,7 +184,7 @@ Every entry carries `edit`, and may carry `also` and `fields`. An older module s
 | `edit` | Where | What the editor does |
 |---|---|---|
 | `free` | Now Playing, the lock | as in v2: drag, corners, arrow keys |
-| `words` | rows, the return bar, Places' tiles and list | shows a control for each of `fields`; no dragging |
+| `words` | rows, the return bar, Places' title, tiles and list | shows a control for each of `fields`. No dragging, but a part with a height, a size or columns has handles for them |
 | `style` | chips, headers, the chosen row, switches | `key` is an ordinary key (`chip`, `header`, `row.sel`, `switch`): clicking opens that control |
 
 - `also`: more boxes of the same part (the other rows). A click on one selects the part; only `rect` gets corners and marks.
@@ -194,6 +194,23 @@ Every entry carries `edit`, and may carry `also` and `fields`. An older module s
   in the order given, joined with `, `; its `value` is a JSON list).
 - Feeding `form`, filled with the fields' own values, back as `key`'s line draws the same picture.
 - A part whose value is `none` has `"rect": null`, as in v2, and keeps its `fields` so it can be brought back.
+
+### Places (12-22)
+
+| Line | Words |
+|---|---|
+| `layout.<size>.places.title` | `size 31 align left`, or `none` |
+| `layout.<size>.places.tiles` | `6 cols 2 h112 gap 8 icon top iconsize 30 size 27 sub on subsize 21 align left box outline`. `icon` is `top`, `left` or `none`; `box` is `outline`, `filled` or `none` |
+| `layout.<size>.places.list` | `cols 2 h64 size 25 icon on iconsize 26` |
+
+A word left out keeps Cinder's own value for that size. `parts()` gives each line's `fields`, so the editor needs no list of
+its own.
+
+### Several parts at once
+
+`make/shape.js` holds the arithmetic (move, stretch, line up, spread) with no page code, for one part, several, and
+stickers. `make/shape.test.mjs` checks it against the module: every line it writes must load, and every part must end up
+where it was put.
 
 ### Files
 

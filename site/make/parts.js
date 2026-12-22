@@ -68,6 +68,7 @@
 
   // ---------------------------------------------------------------- delete, add back, select
   function canDelete(p) { var k = A.KEYMAP[p.key]; return !!(k && k.none); }
+  CP.canDelete = canDelete;
   var was = {}; // key -> the line a part had before Delete (null: it had none)
   function back(x) { // Add back: the old line, else the engine's default, else Cinder's; with none known, drop the "none" line
     var t = A.S().text, k = A.KEYMAP[x.key], v = was[x.key] !== undefined ? was[x.key] : x["default"] != null ? x["default"] : k && k["default"] != null ? k["default"] : null;
@@ -88,6 +89,9 @@
   function keys(e) {
     var S = A.S(), sl = A.selSlot(), p = sl && (A.part(sl) || A.any(sl));
     if (e.altKey && /^Arrow(Left|Up|Right|Down)$/.test(e.key)) { e.preventDefault(); e.stopPropagation(); walk(/Left|Up/.test(e.key) ? -1 : 1); }
+    else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a") { e.preventDefault(); A.all(); }
+    else if (A.many().length > 1 && (e.key === "Delete" || e.key === "Backspace")) { e.preventDefault(); A.delMany(); }
+    else if (A.many().length > 1 && e.key === "Escape") { e.preventDefault(); A.select({ k: "group", id: "colours" }); }
     else if ((e.key === "Delete" || e.key === "Backspace") && p && canDelete(p)) { e.preventDefault(); del(p); }
     else if (e.key === "Escape" && p) { e.preventDefault(); if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); A.select({ k: "group", id: "colours" }); }
   }
@@ -99,12 +103,14 @@
     if (!A) return; last = [v, names];
     var S = A.S(), sl = A.selSlot(), p = sl && (A.part(sl) || A.any(sl)), is = titleIssue(v, names), gone = CP.all.filter(function (x) { return !x.rect; }), ws = v.warnings || [];
     drawMarks(findMarks(v));
-    var s = [p && p.key, p && A.own(p), p && canDelete(p), gone.map(function (x) { return x.key; }), v.problems, ws, is && is.size, flash && flash.text === S.text && flash.said, S.huge].join("|");
+    var group = A.many().length > 1 ? A.many().map(A.manyName).join(", ") : "";
+    var s = [group, p && p.key, p && A.own(p), p && canDelete(p), gone.map(function (x) { return x.key; }), v.problems, ws, is && is.size, flash && flash.text === S.text && flash.said, S.huge].join("|");
     if (s === sig) return; sig = s; bar.replaceChildren();
     var row = function (kids) { var r = A.h("div", { class: "pbrow" }, kids); bar.append(r); return r; };
     row(p ? [A.h("b", { text: A.name(p.slot) }), A.h("code", { text: p.key + " = " + A.own(p) }),
       canDelete(p) && p.rect ? A.h("button", { type: "button", class: "btn", text: "Delete", onclick: function () { del(A.part(A.selSlot())); } }) : null]
-      : [A.h("span", { class: "dim", text: "Click a part on the screen to select it. Tab or Alt and an arrow key moves between parts; Enter opens the one you are on; Escape lets go." })]);
+      : [A.h("span", { class: "dim", text: group ? "Chosen: " + group + ". Drag one and all move; drag a handle and all stretch. Escape lets go."
+        : "Click a part on the screen to select it. Hold Shift and draw round several, or press Ctrl and A for all. Tab moves between parts; Enter opens the one you are on; Escape lets go." })]);
     if (ws.length) bar.append(A.h("ul", { class: "pbl" }, ws.map(function (t) { return A.h("li", { class: "warning", text: "Warning: " + t }); })));
     if (gone.length) row([A.h("span", { class: "dim", text: "Add back:" })].concat(gone.map(function (x) {
       return A.h("button", { type: "button", class: "chip", text: A.name(x.slot), onclick: function () { back(x); } });
@@ -115,6 +121,9 @@
 
   CP.init = function (api) {
     A = api; bar = $("partbar"); markEl = A.h("div", { class: "marks", "aria-hidden": "true" }); $("boxes").after(markEl);
-    $("boxes").addEventListener("keydown", keys, true);
+    ["boxes", "sboxes"].forEach(function (b) { if ($(b)) $(b).addEventListener("keydown", keys, true); });
+    document.addEventListener("keydown", function (e) { // Escape and Ctrl+A work after a button was pressed too, but never while typing
+      if (!e.defaultPrevented && (e.key === "Escape" || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a")) && !e.target.closest("input,textarea,select,dialog")) keys(e);
+    });
   };
 })();

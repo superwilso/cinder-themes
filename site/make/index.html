@@ -24,6 +24,7 @@
 <div class="seg" role="group" aria-label="Text size" id="s-size"></div>
 <div class="seg" role="group" aria-label="Day or night" id="s-mode"></div>
 <div class="seg" role="group" aria-label="Song" id="s-sample"></div>
+<button type="button" class="btn" id="several" aria-pressed="false">Select several</button>
 </div>
 <div class="stage" id="stage"><div class="frame" id="frame"><canvas id="cv" width="480" height="800" role="img" aria-label="The screen, drawn from the file"></canvas><div class="boxes" id="boxes"></div></div></div>
 <div class="partbar" id="partbar"></div>
@@ -33,7 +34,7 @@
 <div class="filebox"><h3 id="file-h">In the file</h3>
 <div class="src"><div class="hot" id="hot" hidden></div><textarea id="src" spellcheck="false" autocomplete="off" wrap="off" aria-labelledby="file-h"></textarea></div>
 <p class="dim">Type here or use the boxes above: each changes the other.</p>
-<p class="dim" id="drag-help">Drag the box or its corners. Arrow keys move it 2 px, with Shift 10.</p>
+<p class="dim" id="drag-help">Drag to move, or drag a handle to stretch. Hold Shift and draw round several to move them together. Arrow keys move 2 px, with Shift 10.</p>
 <p class="dim" id="note" role="status"></p>
 <p class="dim" id="one-help" hidden>This copy works without internet. Share it opens GitHub, which needs it.</p>
 </div>

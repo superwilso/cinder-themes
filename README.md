@@ -102,8 +102,9 @@ from) are rebuilt by CI. Don't edit them by hand.
 ### For maintainers
 
 The issue forms add the label `palette` or `theme`. To accept one, add the label **`accepted`**.
+Your own (the repository owner's) are taken as soon as you submit the form.
 
-- If it passes, a bot opens a pull request that adds it. The PR closes the issue when it is merged.
+- If it passes, a bot adds it to main, rebuilds the site and the lists, and closes the issue.
 - If it would be refused, or has no usable name or file, or its id is built in or taken, the bot
   comments with the reason and removes the label.
 

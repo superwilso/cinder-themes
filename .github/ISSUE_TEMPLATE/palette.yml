@@ -8,7 +8,7 @@ body:
       value: |
         Thanks for sharing. Flint's **Palettes ▸ New palette ▸ Share…** fills this form in for you.
         By hand: paste the whole file below. Once a maintainer labels the issue `accepted`, a bot checks it
-        with Cinder's own rules and opens a pull request that adds it. Nothing else is needed from you.
+        with Cinder's own rules and adds it. Nothing else is needed from you.
   - type: input
     id: name
     attributes:

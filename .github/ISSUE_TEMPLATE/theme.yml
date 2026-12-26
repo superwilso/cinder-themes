@@ -8,7 +8,7 @@ body:
       value: |
         Thanks for sharing. The share page on the site fills this form in for you. By hand: paste the whole
         theme.conf below. Once a maintainer labels the issue `accepted`, a bot checks it with Cinder's own
-        rules and opens a pull request that adds it. Nothing else is needed from you.
+        rules and adds it. Nothing else is needed from you.
   - type: input
     id: name
     attributes:

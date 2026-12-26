@@ -1,6 +1,7 @@
 # A maintainer labels a "Share a palette" or "Share a theme" issue `accepted`: what is in it is
-# checked with Cinder's own rules and, if it passes, a pull request adds it. If it fails, the issue
-# is told why. The issue text is written by strangers: it only ever reaches a script through an
+# checked with Cinder's own rules and, if it passes, added to main and published, and the issue is
+# closed. The owner's own issues need no `accepted`: the form's label starts it. If it fails, the
+# issue is told why. The issue text is written by strangers: it only ever reaches a script through an
 # environment variable, and site/take.py decides what may be written.
 name: Accept a shared palette or theme
 
@@ -11,13 +12,16 @@ on:
 permissions:
   contents: write
   issues: write
-  pull-requests: write
+  actions: write # starts the site and index builds
 
 jobs:
   accept:
     if: >-
-      github.event.label.name == 'accepted' &&
-      (contains(github.event.issue.labels.*.name, 'palette') || contains(github.event.issue.labels.*.name, 'theme'))
+      github.event.issue.state == 'open' &&
+      ((github.event.label.name == 'accepted' &&
+      (contains(github.event.issue.labels.*.name, 'palette') || contains(github.event.issue.labels.*.name, 'theme'))) ||
+      (github.event.issue.user.login == github.repository_owner &&
+      (github.event.label.name == 'palette' || github.event.label.name == 'theme')))
     runs-on: ubuntu-latest
     env:
       KIND: ${{ contains(github.event.issue.labels.*.name, 'theme') && 'theme' || 'palette' }}
@@ -58,23 +62,26 @@ jobs:
           fi
           echo "code=$?" >> "$GITHUB_OUTPUT"
           cat check.txt
-      - name: Open the pull request
+      - name: Add it and publish
         if: steps.take.outputs.ok == 'true' && steps.check.outputs.code == '0'
         env:
           GH_TOKEN: ${{ github.token }}
           TAKEN: ${{ steps.take.outputs.path }}
+          ID: ${{ steps.take.outputs.id }}
           NAME: ${{ steps.take.outputs.name }}
           ISSUE: ${{ github.event.issue.number }}
           AUTHOR: ${{ github.event.issue.user.login }}
         run: |
-          branch="$KIND/issue-$ISSUE"
-          git checkout -b "$branch"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add "$TAKEN"
-          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-            commit -m "Add the $NAME $KIND (#$ISSUE, by @$AUTHOR)"
-          git push -u origin "$branch"
-          gh pr create --title "Add the $NAME $KIND" \
-            --body "From #$ISSUE by @$AUTHOR. Checked with Cinder's rules. Closes #$ISSUE."
+          git commit -m "Add the $NAME $KIND (#$ISSUE, by @$AUTHOR)"
+          git pull --rebase origin main
+          git push origin HEAD:main
+          # A push made with this token starts no workflows, so start them here.
+          gh workflow run check.yml --ref main
+          gh workflow run site.yml --ref main
+          gh issue close "$ISSUE" --comment "Added as \`$ID\`. It will be on the site in a few minutes: https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/"
       - name: Say why not
         if: steps.take.outputs.ok != 'true' || steps.check.outputs.code != '0'
         env:

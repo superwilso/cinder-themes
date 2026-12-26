@@ -4,6 +4,7 @@ big-buttons theme.conf
 dusk theme.conf
 magazine theme.conf
 neon theme.conf
+nocturne-big theme.conf
 pixel theme.conf frame.png icon-next.png icon-pause.png icon-play.png icon-prev.png icon-repeat.png icon-shuffle.png
 poster theme.conf
 receipt theme.conf

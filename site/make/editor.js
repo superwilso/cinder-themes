@@ -959,6 +959,7 @@
       }, KEYMAP: KEYMAP, verdict: cinder.verdict, check: cinder.names, names: function () { return names; } });
     var t = part("title") || P[0]; S.sel = t && !atNight() ? { k: "part", slot: t.slot } : { k: "group", id: "colours" };
     ta.value = S.text; reconcile(); buildPanel(); fit(); render(); $("needs").textContent = D.notice || "";
+    cinder.covers().then(function (ok) { if (ok) changed(); });
     $("undo").onclick = undo; $("redo").onclick = redo; $("start").onclick = CT.start; $("download").onclick = CT.download; $("share").onclick = CT.share;
     $("open").onclick = function () { $("file").click(); };
     $("file").onchange = function () { handleAll(this.files); this.value = ""; };

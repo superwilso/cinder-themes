@@ -9,7 +9,7 @@
   // ---------------------------------------------------------------- the small screens
   function pixels(img) { return new Uint32Array(img.data.buffer, img.data.byteOffset, 480 * 800).slice(); } // a copy: the module draws the next one over it
   function differ(a, b) { for (var i = 0; i < a.length; i++) if (a[i] !== b[i]) return true; return false; }
-  function view() { var S = A.S(); return S.size + "|" + S.night + "|" + S.sample; }
+  function view() { var S = A.S(); return S.size + "|" + S.night + "|" + S.sample + "|" + A.cinder.covered; }
   function paint(i) {
     var S = A.S(), img = A.cinder.draw(S.text, i, S.size, S.night, S.sample); if (!img) return;
     var px = pixels(img), t = tiles[i], c = t.cv.getContext("2d");

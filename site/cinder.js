@@ -4,6 +4,7 @@
   var here = document.currentScript, base = here && here.src ? here.src.replace(/[^\/]*$/, "") : "";
   var mod = null, inst = null, loading = null, enc = new TextEncoder(), dec = new TextDecoder();
   var files = {}; // name -> bytes: kept here too, to hand to a new instance after a trap
+  var COVERS = 8, covers = []; // covers/1.jpg ...: RGB bytes, kept for the same reason
 
   function ready() {
     if (loading) return loading;
@@ -49,10 +50,40 @@
   function restart() {
     inst = new WebAssembly.Instance(mod, {});
     if (hasFiles()) Object.keys(files).forEach(hand);
+    covers.forEach(handCover);
+  }
+  function handCover(rgb) {
+    var x = inst.exports, b = give(rgb);
+    x.cover(b[0], b[1]);
+    x.free(b[0], b[1]);
+  }
+  function pixels(i) {
+    return new Promise(function (done, fail) {
+      var im = new Image();
+      im.onerror = fail;
+      im.onload = function () {
+        var c = document.createElement("canvas"), n = c.width = c.height = im.naturalWidth, x = c.getContext("2d");
+        x.drawImage(im, 0, 0);
+        var a = x.getImageData(0, 0, n, n).data, rgb = new Uint8Array(n * n * 3);
+        for (var p = 0, q = 0; p < a.length; p += 4) { rgb[q++] = a[p]; rgb[q++] = a[p + 1]; rgb[q++] = a[p + 2]; }
+        done(rgb);
+      };
+      im.src = base + "covers/" + i + ".jpg";
+    });
+  }
+  // Paintings for the sample songs, all or none: without them (the one-file editor, an older Cinder, no
+  // network) the songs have Cinder's gradients.
+  function loadCovers() {
+    if (window.CINDER_ONEFILE || !inst.exports.cover) return Promise.resolve(false);
+    var all = [];
+    for (var i = 1; i <= COVERS; i++) all.push(pixels(i));
+    return Promise.all(all).then(function (got) { covers = got; covers.forEach(handCover); return (window.cinder.covered = true); }, function () { return false; });
   }
 
   window.cinder = {
     ready: ready,
+    covers: loadCovers, // after ready(): true once the sample songs have them, so draw again
+    covered: false,
     verdict: function (t) { return call("verdict", t) || { name: "", problems: ["Cinder's check stopped on this text."] }; },
     check: function (t) { return ready().then(function () { return window.cinder.verdict(t); }); },
     names: function (t) { return call("names", t) || []; },

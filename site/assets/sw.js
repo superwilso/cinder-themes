@@ -15,7 +15,7 @@ self.addEventListener("activate", (e) => {
 self.addEventListener("fetch", (e) => {
   const r = e.request, u = new URL(r.url);
   if (r.method !== "GET" || u.origin !== location.origin || !u.href.startsWith(self.registration.scope)) return;
-  const still = /\.(png|woff2)$/.test(u.pathname);
+  const still = /\.(png|webp|jpg|woff2)$/.test(u.pathname);
   e.respondWith((async () => {
     const c = await caches.open(NAME);
     const have = () => c.match(r, { ignoreSearch: true });

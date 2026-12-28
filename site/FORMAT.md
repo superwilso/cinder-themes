@@ -5,11 +5,13 @@ The site is static. Cinder draws the pictures and checks the themes; `site/build
 ## Files
 
 ```sh
-cinder-host --site themes palettes OUT
+cinder-host --site themes palettes OUT site/covers
 ```
 
 - `themes/<id>/theme.conf` are the shared themes, `palettes/<id>.palette` the shared palettes. Either folder may be missing.
 - Cinder's own themes are added by `cinder-host` itself.
+- `site/covers` holds square pictures for the sample songs, by name. Each theme's playing song has the next one. Without the folder the songs have Cinder's gradients.
+- The workflow turns the pictures into WebP (`<screen>-<size>-<mode>.webp`). `site/build.py` takes either kind.
 - A theme or palette the player would refuse prints `REFUSED  <id>: <reason>; <reason>`, and the command ends with 1.
 
 | In `OUT` | What |
@@ -105,6 +107,7 @@ tries it against the real list.
 |---|---|
 | `alloc(n) → ptr`, `free(ptr, n)` | room for text going in (UTF-8) |
 | `draw(ptr, n, screen, size, night, sample) → ptr` | 480 × 800 × 4 bytes, RGBA. Valid until the next `draw`. Draws whatever lines were good, colours the player would refuse too, so a bad pick is seen where it goes wrong |
+| `cover(ptr, n) → 1 or 0` | One more cover for the sample songs: a square of RGB bytes. `cinder.js` hands over `covers/1.jpg` to `8.jpg` for the editor |
 | `verdict(ptr, n) → ptr` | JSON: `{"name": "…", "problems": ["line 3: …"]}`. No problems: the player would load it |
 | `names(ptr, n) → ptr` | JSON list of what breaks with long and unusual names. Slow (up to a second): call it when typing stops |
 | `parts(ptr, n, screen, size, night) → ptr` | JSON list of the parts on that screen a `layout.` key places: `{"slot": "title", "key": "layout.big.title", "rect": [x, y, w, h], "value": "24,494 w368 align left size 34"}`. `value` is the line that puts it where it is now, in the theme or not |

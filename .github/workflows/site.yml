@@ -40,7 +40,11 @@ jobs:
         working-directory: cinder/player
         run: cargo build --profile wasm -p cinder-wasm --target wasm32-unknown-unknown
       - name: Draw the pictures and check every theme and palette
-        run: cinder/player/target/release/cinder-host --site themes palettes out
+        run: cinder/player/target/release/cinder-host --site themes palettes out site/covers
+      - name: Make the pictures small
+        run: |
+          sudo apt-get install -y --no-install-recommends webp
+          find out/shots -name '*.png' -print0 | xargs -0 -P "$(nproc)" -I{} sh -c 'cwebp -quiet -q 88 -sharp_yuv "$1" -o "${1%.png}.webp" && rm "$1"' _ {}
       - name: Put the check beside them
         run: |
           cp cinder/player/target/wasm32-unknown-unknown/wasm/cinder_wasm.wasm out/cinder.wasm

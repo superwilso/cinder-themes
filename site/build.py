@@ -23,6 +23,7 @@ CONF_SHORT = 34  # lines shown before "Show all"
 ZIP_DATE = (1980, 1, 1, 0, 0, 0)
 esc = html.escape
 FOOT = ""  # the offline note in the footer; build() sets it
+SHOT = ".png"  # how the pictures end; build() sets it: Cinder draws PNG, the workflow makes them WebP
 
 
 def die(msg):
@@ -65,7 +66,7 @@ def page(title, body, root, here="", scripts=(), css="", data=""):
 {body}
 </main>
 <footer>
-<p>Shared themes and palettes are under the MIT licence. Cinder's own are part of <a href="https://github.com/superwilso/Cinder">Cinder</a>. Every picture is drawn by Cinder.</p>
+<p>Shared themes and palettes are under the MIT licence. Cinder's own are part of <a href="https://github.com/superwilso/Cinder">Cinder</a>. Every picture is drawn by Cinder. The sample covers are paintings from <a href="https://github.com/superwilso/cinder-themes/blob/main/site/covers/CREDITS.md">The Met's open access collection</a>, in the public domain (CC0).</p>
 <p>{FOOT}</p>
 </footer>
 {f'<script id="data" type="application/json">{data}</script>' if data else ""}{''.join(f'<script src="{root}{s}"></script>' for s in scripts)}
@@ -75,7 +76,7 @@ def page(title, body, root, here="", scripts=(), css="", data=""):
 
 
 def img(root, kind, ident, name, screen_id, screen_name, size, mode, shown):
-    path = f"shots/{kind}/{ident}/{screen_id}-{size}-{mode}.png"
+    path = f"shots/{kind}/{ident}/{screen_id}-{size}-{mode}{SHOT}"
     src = f'src="{root}{path}"' if shown else f'data-src="{root}{path}"'
     return (f'<img class="scr m-{mode} z-{size}" {src} width="480" height="800" loading="lazy" decoding="async" '
             f'alt="{esc(f"{name}, {screen_name}, {size.title()}, {mode}")}">')
@@ -333,8 +334,8 @@ def check_site(site, out):
             for s in screens:
                 for z in sizes:
                     for m in ("day", "night"):
-                        if not (out / "shots" / kind / it["id"] / f"{s}-{z}-{m}.png").is_file():
-                            die(f"shots/{kind}/{it['id']}/{s}-{z}-{m}.png is missing")
+                        if not (out / "shots" / kind / it["id"] / f"{s}-{z}-{m}{SHOT}").is_file():
+                            die(f"shots/{kind}/{it['id']}/{s}-{z}-{m}{SHOT} is missing")
 
 
 def theme_zip(t, themes_dir):
@@ -351,7 +352,8 @@ def theme_zip(t, themes_dir):
 
 
 def build(out, base, themes_dir, size_text):
-    global FOOT
+    global FOOT, SHOT
+    SHOT = ".webp" if any((out / "shots").rglob("*.webp")) else ".png"
     FOOT = f"After one visit this site works offline, except pictures you have not opened yet. That keeps about {size_text}."
     site = json.loads((out / "site.json").read_text())
     check_site(site, out)
@@ -375,7 +377,7 @@ def build(out, base, themes_dir, size_text):
     files["404.html"] = not_found(base).encode()
 
     # the pictures, the site's own files, the fonts, and the check if Cinder built it
-    for f in sorted((out / "shots").rglob("*.png")):
+    for f in sorted((out / "shots").rglob("*" + SHOT)):
         files["shots/" + f.relative_to(out / "shots").as_posix()] = f.read_bytes()
     for name in ("style.css", "site.js", "theme.js", "share.js"):
         files[name] = (HERE / "assets" / name).read_bytes()
@@ -385,6 +387,8 @@ def build(out, base, themes_dir, size_text):
     if has_wasm:  # Cinder's own module and the glue over it: the share page's check, the editor
         files["cinder.js"] = (HERE / "cinder.js").read_bytes()
         files["cinder.wasm"] = (out / "cinder.wasm").read_bytes()
+        for f in sorted((HERE / "covers").glob("*.jpg")):  # the editor's sample songs
+            files["covers/" + f.name] = f.read_bytes()
         files["cinder-theme-editor.html"] = one_file(site, out)  # a download, not kept by the service worker
 
     # the service worker: what to keep on install
@@ -395,7 +399,7 @@ def build(out, base, themes_dir, size_text):
     pre += [f for f in ("cinder.js", "make/files.js", "make/shape.js", "make/parts.js", "make/editor.js", "make/editor.css", "settings/conf.js", "settings/settings.js", "settings/settings.css") if f in files]  # cinder.wasm (2 MB) is kept once the editor or share page fetched it
     for kind in ("themes", "palettes"):
         for it in site[kind]:
-            pre += [f"shots/{kind}/{it['id']}/{s}-big-day.png" for s in ("np", "songs")]
+            pre += [f"shots/{kind}/{it['id']}/{s}-big-day{SHOT}" for s in ("np", "songs")]
     pre = sorted(set(pre))
     size = sum(len(files[p if p in files else p + "index.html"]) for p in pre)
     digest = hashlib.sha256()

@@ -107,8 +107,8 @@
   function elsewhere() { // parts of one's own that another size of this screen has and this one does not: [{to, line, from, name}]
     var id = A.screen(), t = A.S().text, out = []; if ((id !== "np" && id !== "lock") || A.atNight()) return out;
     Object.keys(A.KEYMAP).forEach(function (k) {
-      var m = /^layout\.(\w+)\.(lock\.)?((?:text|box|bar|icon)\.\d)$/.exec(k), to = m && "layout." + size() + "." + (m[2] || "") + m[3], v = m && m[1] !== size() && !m[2] === (id === "np") && A.get(t, k);
-      if (v && v !== "none" && A.KEYMAP[to] && A.get(t, to) == null && !out.some(function (x) { return x.to === to; })) out.push({ to: to, line: v, from: m[1], name: A.name(m[3], v) });
+      var m = /^layout\.(\w+)\.(lock\.)?((?:text|box|bar|icon)\.\d)$/.exec(k), to = m && "layout." + size() + "." + (m[2] || "") + m[3], v = m && m[1] !== size() && m[1] !== "all" && !m[2] === (id === "np") && A.get(t, k);
+      if (v && v !== "none" && A.KEYMAP[to] && A.get(t, to) == null && A.get(t, to.replace(size(), "all")) == null && !out.some(function (x) { return x.to === to; })) out.push({ to: to, line: v, from: m[1], name: A.name(m[3], v) });
     });
     return out;
   }

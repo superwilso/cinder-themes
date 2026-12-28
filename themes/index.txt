@@ -1,14 +1,36 @@
 # Shared themes, one a line: the id, then its files (theme.conf first). Rebuilt by CI.
+air-mail theme.conf edge.png side.png skin.png stamp.png stamph.png
+awning theme.conf awning.png skin.png
 bare theme.conf
 big-buttons theme.conf
-dusk theme.conf
-magazine theme.conf
-neon theme.conf
+blue-screen theme.conf skin.png tracking.png
+blueprint theme.conf drawing.png skin.png
+clapperboard theme.conf skin.png sticks.png
+departures theme.conf board.png flaps.png skin.png
+dusk theme.conf skin.png
+field-book theme.conf skin.png
+gallery-wall theme.conf frame.png lamp.png skin.png
+instant-print theme.conf skin.png
+launderette theme.conf door.png shine.png skin.png
+lift-panel theme.conf buttons.png skin.png
+magazine theme.conf skin.png
+matchbox theme.conf burst.png skin.png striker.png
+mixing-desk theme.conf fader.png skin.png
+neon theme.conf skin.png
 nocturne-big theme.conf
-pixel theme.conf frame.png icon-next.png icon-pause.png icon-play.png icon-prev.png icon-repeat.png icon-shuffle.png
-poster theme.conf
-receipt theme.conf
+pixel theme.conf frame.png icon-next.png icon-pause.png icon-play.png icon-prev.png icon-repeat.png icon-shuffle.png skin.png
+planisphere theme.conf skin.png wheel.png
+poster theme.conf skin.png
+receipt theme.conf skin.png
+safelight theme.conf film.png skin.png
+sampler theme.conf cloth.png skin.png stitch.png stitchred.png
+seed-packet theme.conf arch.png seal.png skin.png
 sidebar theme.conf
-stickers theme.conf sticker-1.png sticker-2.png
+stickers theme.conf skin.png sticker-1.png sticker-2.png
+tape-measure theme.conf skin.png tape.png
+ticket-stub theme.conf barcode.png perforation.png skin.png
+tide-table theme.conf skin.png
+title-strips theme.conf dome.png skin.png
 two-tone theme.conf frame.png
-vinyl theme.conf frame.png
+vinyl theme.conf frame.png skin.png
+wireless theme.conf cabinet.png dial.png keys.png knobs.png skin.png

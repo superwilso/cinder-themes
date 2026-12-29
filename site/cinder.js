@@ -90,9 +90,37 @@
     // size: 0 Big, 1 Huge, 2 Big with the cropped cover
     parts: function (t, screen, size, night) { return call("parts", t, [screen, +size, night ? 1 : 0]) || []; },
     // 480 x 800 ImageData, or null when the module trapped (keep the old picture)
-    draw: function (t, screen, size, night, sample) {
+    // m (the preview that moves): {ms, flags, press}; see Cinder's cinder-wasm `moment`
+    moves: function () { return !!(inst && inst.exports.moment); },
+    draw: function (t, screen, size, night, sample, m) {
+      var move = m && inst.exports.moment; if (move) move(m.ms, m.flags, m.press);
       var p = call("draw", t, [screen, +size, night ? 1 : 0, sample]);
+      if (move && p !== null) inst.exports.moment(-1, 0, 0); // every other picture is the still one
       return p === null ? null : new ImageData(new Uint8ClampedArray(inst.exports.memory.buffer, p, 480 * 800 * 4), 480, 800);
+    },
+    // A variation's text over its base's: {text} or {error}; see Cinder's cinder-wasm `lay`. null without it.
+    canLay: function () { return !!(inst && inst.exports.lay); },
+    lay: function (base, t) {
+      var x = inst && inst.exports; if (!x || !x.lay) return null;
+      try {
+        var b = give(enc.encode(base)), c = give(enc.encode(t)), r = x.lay(b[0], b[1], c[0], c[1]);
+        var out = JSON.parse(dec.decode(new Uint8Array(x.memory.buffer, r, x.len())));
+        x.free(b[0], b[1]); x.free(c[0], c[1]);
+        return out;
+      } catch (e) { restart(); return null; }
+    },
+    // A Winamp skin as a theme: {text, files: {name: bytes}} or {error}; see Cinder's cinder-wasm `wsz`. null without it.
+    canSkin: function () { return !!(inst && inst.exports.wsz); },
+    skin: function (bytes) {
+      var x = inst && inst.exports; if (!x || !x.wsz) return null;
+      try {
+        var b = give(bytes), at = x.wsz(b[0], b[1]);
+        x.free(b[0], b[1]);
+        var total = new DataView(x.memory.buffer).getUint32(at, true), all = new Uint8Array(x.memory.buffer, at + 4, total).slice();
+        var n = new DataView(all.buffer).getUint32(0, true), out = JSON.parse(dec.decode(all.subarray(4, 4 + n))), p = 4 + n;
+        if (out.files) out.files = out.files.reduce(function (o, f) { o[f[0]] = all.slice(p, p += f[1]); return o; }, {});
+        return out;
+      } catch (e) { restart(); return null; }
     },
     // The files of the theme's folder (FORMAT v3): the text names them, these are their bytes.
     hasFiles: hasFiles,

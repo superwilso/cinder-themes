@@ -30,7 +30,12 @@
     if (bytes(t) > MAX_BYTES) problems.push("The file is larger than 16 KB, which the player skips.");
     if (checker) {
       try {
-        var r = await checker.check(t);
+        var r = await checker.check(t), of = /^[ \t]*variation\.of[ \t]*=[ \t]*([a-z0-9_-]+)/m.exec(t), bases = JSON.parse(($("data") || {}).textContent || "{}");
+        if (of && !/^[ \t]*variation\.whole[ \t]*=/m.test(t) && Object.prototype.hasOwnProperty.call(bases, of[1]) && checker.canLay && checker.canLay()) {
+          var laid = checker.lay(bases[of[1]], t); // a variation is checked as the theme it reads as
+          r = laid && laid.text != null ? await checker.check(laid.text) : { problems: [laid ? laid.error : "Cinder's check stopped on this text."], name: r.name };
+          r = { name: r.name, problems: (r.problems || []).map(function (p) { return p.replace(/^(colours: )?line \d+: /, "$1"); }) }; // those numbers are not this file's
+        }
         if (n !== seq) return;
         problems = problems.concat(r.problems || []);
         name = r.name || name;

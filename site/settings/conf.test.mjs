@@ -63,9 +63,24 @@ assert.ok(C.good({ kind: "time" }, "07:00")); assert.ok(!C.good({ kind: "time" }
 assert.throws(() => player(false, "").set(eq, "x"));
 assert.throws(() => player(false, "").set({ key: "hpeq", kind: "file", default: "" }, "a\nb=1"), "no value can add a line");
 
+// the Library's lists: the page's own entry, shown as the player shows them
+const data = C.withOwn({ v4: [], v5: [{ key: "v5_lib_layout" }, { key: "after" }] }), lists = data.v5[1];
+assert.deepEqual(data.v5.map((s) => s.key), ["v5_lib_layout", "v5_lib_lists", "after"]);
+assert.equal(C.withOwn(data).v5.length, 3, "added once");
+assert.deepEqual(player(true, "").shown(lists), lists.first.split(","));
+assert.deepEqual(player(true, "", "v5_lib_lists=genres songs,folders,songs\n").shown(lists), ["genres", "songs", "folders"]);
+assert.deepEqual(player(true, "v5_folders=0\n", "v5_lib_lists=folders,albums\n").shown(lists), ["albums"]);
+assert.deepEqual(player(true, "v5_folders=0\n", "v5_lib_lists=folders\n").shown(lists), ["songs"], "one list always shows");
+assert.deepEqual(player(true, "", "v5_lib_lists=albums\n").shown(lists), ["albums", "folders"]);
+assert.ok(C.good(lists, "") && C.good(lists, "recent,songs") && !C.good(lists, "songs,films"));
+p = player(true, ""); p.set(lists, "albums,songs"); assert.equal(p.save(C.OWN, ""), "v5_lib_lists=albums,songs\n");
+p.set(lists, ""); assert.equal(p.changes.size, 0, "back to the theme's own leaves the file alone");
+
 // the real list, when there is one: every default is a value the setting takes, and it reads back
 if (process.argv[2]) {
-  const all = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
+  const all = C.withOwn(JSON.parse(fs.readFileSync(process.argv[2], "utf8")));
+  for (const key of ["v5_lib_layout", "v5_lib_lists"]) assert.ok(all.v5.some((s) => s.key === key), key);
+  assert.ok(all.v5.find((s) => s.key === "home_screen").options.some((o) => o[0] === "last"));
   for (const v of ["v4", "v5"]) for (const s of all[v]) {
     const q = player(v === "v5", "");
     assert.ok(C.good(s, q.value(s)), `${v} ${s.key}`);

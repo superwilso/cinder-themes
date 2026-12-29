@@ -55,11 +55,17 @@
   }
   function save(id, refused) { // `refused`: what the player will say, kept in sight for who downloads it anyway
     var S = A.S(), F = A.files(), all = A.named(), have = all.filter(function (n) { return F[n]; }), miss = all.filter(function (n) { return !F[n]; });
-    var ents = [{ name: id + "/theme.conf", data: new TextEncoder().encode(S.text) }].concat(have.map(function (n) { return { name: id + "/" + n, data: F[n] }; }));
+    var VA = window.CinderVariation, ents = [{ name: id + "/theme.conf", data: new TextEncoder().encode(S.text) }].concat(have.map(function (n) { return { name: id + "/" + n, data: F[n] }; }));
+    if (VA.marked(S.text) && VA.theme(VA.marked(S.text))) return VA.pack(id, S.text, all, F).then(function (p) {
+      give(p.folder, p.ents, refused, miss, ["Unzip " + p.folder + ".zip. It holds " + (p.ents.some(function (e) { return e.name.indexOf(p.base.id + "/") === 0; }) ? "two folders: " + p.folder + ", and " + p.base.id + ", which it starts from." : "one folder, " + p.folder + ", which starts from " + p.base.name + (p.missing ? ". Download " + p.base.name + " from the site too: it must be beside it." : ", which is on the player.")),
+        "Connect the player to the computer and copy what you unzipped into cinder_themes, in the root of the player's internal memory. Make cinder_themes if it is not there."]);
+    });
+    give(id, ents, refused, miss, ["Unzip " + id + ".zip. It holds one folder, " + id + ".", "Connect the player to the computer and copy that folder into cinder_themes, in the root of the player's internal memory. Make cinder_themes if it is not there."]);
+  }
+  function give(id, ents, refused, miss, steps) {
     var a = A.h("a", { href: URL.createObjectURL(new Blob([window.CinderFiles.zip(ents)], { type: "application/zip" })), download: id + ".zip" });
     document.body.append(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000);
-    var steps = ["Unzip " + id + ".zip. It holds one folder, " + id + ".", "Connect the player to the computer and copy that folder into cinder_themes, in the root of the player's internal memory. Make cinder_themes if it is not there.",
-      "Unplug the player. Open Settings, Look, Theme, pick it and press Keep."];
+    steps = steps.concat(["Unplug the player. Open Settings, Look, Theme, pick it and press Keep."]);
     open([A.h("h2", { text: refused ? "Downloaded, but it will not load yet" : "Put it on your player", id: "dlg-h" }), refused ? A.h("p", { text: refused + " Put that right and download it again; your player leaves this copy out until then." }) : null, miss.length ? A.h("p", { text: miss.join(", ") + (miss.length > 1 ? " are" : " is") + " named in the text but not added, so not in the zip." }) : null,
       A.h("ol", { class: "steps" }, steps.map(function (s) { return A.h("li", { text: s }); })),
       A.D.notice ? A.h("p", { class: "dim", text: A.D.notice }) : null, A.h("div", { class: "btns" }, [close("Done")])]);
@@ -73,18 +79,24 @@
     });
   };
   T.share = function () {
+    var S = A.S(), VA = window.CinderVariation, of = VA.marked(S.text);
+    // a variation is shared as its changed lines; pictures of its own go the pull request's way
+    if (of && VA.theme(of)) return VA.pack(themeId(), S.text, A.named(), A.files()).then(function (p) { send(p.text, p.own.length); });
+    send(S.text, A.named().length);
+  };
+  function send(text, pictures) {
     var S = A.S();
-    if (A.named().length) { // pictures and fonts cannot ride in a form
+    if (pictures) { // pictures and fonts cannot ride in a form
       T.ask("Share a theme with pictures", "A theme with pictures or a font goes in as a pull request, not through the form. Download it first, then add its folder to the themes folder of the repository.",
         [{ text: "Download it", value: "d", pri: true }, { text: "Open the repository", href: REPO }]).then(function (v) { if (v === "d") T.download(); });
       return;
     }
-    if (!A.ONE) { try { sessionStorage.setItem("cinder-share", S.text); } catch (e) {} location.href = "../share/"; return; }
+    if (!A.ONE) { try { sessionStorage.setItem("cinder-share", text); } catch (e) {} location.href = "../share/"; return; }
     var nm = A.get(S.text, "name") || "My theme", link = function (t) { return ISSUE + "&title=" + encodeURIComponent("Theme: " + nm) + "&name=" + encodeURIComponent(nm) + (t == null ? "" : "&theme=" + encodeURIComponent(t)); };
-    var t = S.text.replace(/\r\n/g, "\n"), u = link(t);
+    var t = text.replace(/\r\n/g, "\n"), u = link(t);
     if (u.length > 8000) u = link(t.split("\n").filter(function (l) { return l.trim() && l.trim()[0] !== "#"; }).join("\n"));
     if (u.length > 8000) { u = link(null); if (navigator.clipboard) navigator.clipboard.writeText(t).catch(function () {}); } // too long for a link: paste it in the form
     window.open(u, "_blank", "noopener");
-  };
+  }
   T.init = function (api) { A = api; };
 })();

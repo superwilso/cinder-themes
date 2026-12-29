@@ -83,7 +83,7 @@
     }).filter(Boolean);
     var conf = plain.filter(function (x) { return x.base === "theme.conf"; })[0];
     if (!conf) return Promise.reject(bad("That zip has no theme.conf in it."));
-    var take = plain.filter(function (x) { return x.dir === conf.dir; }), left = MAX_BYTES, out = { conf: "", files: {}, skipped: ents.length - take.length };
+    var left = MAX_BYTES;
     function one(x) {
       if (x.flags & 1) return Promise.reject(bad("That zip is locked with a password."));
       if (x.at + 30 > u8.length || d.getUint32(x.at, true) !== 0x04034b50) return Promise.reject(bad("That zip could not be read."));
@@ -91,16 +91,29 @@
       if (s + x.csize > u8.length) return Promise.reject(bad("That zip could not be read."));
       var raw = u8.subarray(s, s + x.csize);
       if (x.method === 0) { if (raw.length > left) return Promise.reject(bad(TOO_BIG)); left -= raw.length; return Promise.resolve(raw.slice()); }
-      if (x.method !== 8) { out.skipped++; return Promise.resolve(null); }
+      if (x.method !== 8) return Promise.resolve(null);
       if (x.usize > left) return Promise.reject(bad(TOO_BIG));
       return inflate(raw, left).then(function (b) { left -= b.length; return b; });
     }
-    return take.reduce(function (pr, x) {
-      return pr.then(function () {
-        if (out.files[x.base] || (x.base === "theme.conf" && out.conf)) { out.skipped++; return; }
-        return one(x).then(function (b) { if (b) { if (x.base === "theme.conf") out.conf = dec.decode(b); else out.files[x.base] = b; } });
+    function folder(dir) { // {conf, files} of one folder; each has the whole budget, as each is a theme of its own
+      var out = { conf: "", files: {} };
+      left = MAX_BYTES;
+      return plain.filter(function (x) { return x.dir === dir; }).reduce(function (pr, x) {
+        return pr.then(function () {
+          if (out.files[x.base] || (x.base === "theme.conf" && out.conf)) return;
+          return one(x).then(function (b) { if (b) { if (x.base === "theme.conf") out.conf = dec.decode(b); else out.files[x.base] = b; } });
+        });
+      }, Promise.resolve()).then(function () { return out; });
+    }
+    // the folder of the first theme.conf; when that is a variation, the one it starts from too
+    return folder(conf.dir).then(function (out) {
+      var of = /^[ \t]*variation\.of[ \t]*=[ \t]*([a-z0-9][a-z0-9_-]{0,31})/m.exec(out.conf), took = Object.keys(out.files).length + 1;
+      var got = of && plain.some(function (x) { return x.dir === of[1] && x.base === "theme.conf"; }) ? folder(of[1]) : Promise.resolve(null);
+      return got.then(function (base) {
+        if (base) { out.base = base; took += Object.keys(base.files).length + 1; }
+        out.skipped = ents.length - took; return out;
       });
-    }, Promise.resolve()).then(function () { return out; });
+    });
   }
 
   // ---------------------------------------------------------------- IndexedDB: the files kept between visits

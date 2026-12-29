@@ -176,6 +176,6 @@
   }
   function inside(r, b) { return r[0] >= b[0] && r[1] >= b[1] && r[0] + r[2] <= b[0] + b[2] && r[1] + r[3] <= b[1] + b[3]; }
 
-  root.CinderShape = { XY: XY, lock: lock, BARE: BARE, WTOK: WTOK, WH: WH, CSZ: CSZ, SZ: SZ, PITCH: PITCH, AL: AL, ALL: ALL, move: move, goes: goes, handles: handles, stretch: stretch, box: box, moveBy: moveBy,
+  root.CinderShape = { setPage: function (w, h) { W = w; H = h; }, XY: XY, lock: lock, BARE: BARE, WTOK: WTOK, WH: WH, CSZ: CSZ, SZ: SZ, PITCH: PITCH, AL: AL, ALL: ALL, move: move, goes: goes, handles: handles, stretch: stretch, box: box, moveBy: moveBy,
     stretchAll: stretchAll, align: align, textSide: textSide, spread: spread, inside: inside };
 })(typeof window === "undefined" ? globalThis : window);

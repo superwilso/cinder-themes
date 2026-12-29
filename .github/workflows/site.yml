@@ -51,6 +51,12 @@ jobs:
       - name: Test the editor's moving and stretching
         run: |
           node site/make/files.test.mjs
+          node site/make/lines.test.mjs out/cinder.wasm
+          node site/make/library.test.mjs out/cinder.wasm
+          node site/make/turn.test.mjs out/cinder.wasm
+          node site/make/variation.test.mjs out/cinder.wasm
+          node site/make/winamp.test.mjs out/cinder.wasm
+          node site/make/limits.test.mjs out/cinder.wasm
           node site/make/shape.test.mjs out/cinder.wasm
           node site/make/decor.test.mjs out/cinder.wasm
           node site/make/colours.test.mjs out/cinder.wasm out/site.json
@@ -58,6 +64,8 @@ jobs:
         run: node site/settings/conf.test.mjs out/settings.json
       - name: Build the pages
         run: python3 site/build.py out _site --base /cinder-themes/
+      - name: Test the zip of every theme
+        run: node site/all.test.mjs _site
       - uses: actions/upload-pages-artifact@v5
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         with:

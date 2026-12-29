@@ -13,6 +13,7 @@ cinder-host --site themes palettes OUT site/covers
 - `site/covers` holds square pictures for the sample songs, by name. Each theme's playing song has the next one. Without the folder the songs have Cinder's gradients.
 - The workflow turns the pictures into WebP (`<screen>-<size>-<mode>.webp`). `site/build.py` takes either kind.
 - A theme or palette the player would refuse prints `REFUSED  <id>: <reason>; <reason>`, and the command ends with 1.
+- The pages add `all-themes.zip`, every shared theme under `cinder_themes/`, with a "Get all" button on the gallery that says so when there are more than the 128 a player holds (`node site/all.test.mjs _site`).
 
 | In `OUT` | What |
 |---|---|
@@ -95,6 +96,10 @@ A list, in the order an editor should show it:
 | `time`, `minutes` | `HH:MM`, or minutes after midnight |
 | `theme`, `colours`, `palette` | an id: one of Cinder's, or a folder in `cinder_themes` or a file in `cinder_palettes`. `empty`: may be empty |
 | `file` | a `.txt` file in `dir`, without the ending, or empty |
+| `lists` | some of `options`, in order, joined by commas, or empty (the theme's own, `first` if it says nothing) |
+
+Cinder leaves `v5_lib_lists` out of the list (the lists are dragged on the player), so `conf.js` `withOwn` adds it, after
+`v5_lib_layout`. Its Folders tick is the `v5_folders` line, as on the player. A list Cinder adds later must be added there.
 
 `settings/conf.js` reads and changes the files and has no page code: `node site/settings/conf.test.mjs OUT/settings.json`
 tries it against the real list.
@@ -227,7 +232,7 @@ where it was put.
 - A file the text names that is not held is a **warning** (`frame.png is not added, so it is not shown`), never a problem:
   the share page checks text alone.
 - A file that is held and that the player would refuse (too large, the wrong shape, not a PNG, not a font) is a problem, in
-  the player's own words. The limits are the player's: 2 MB a theme, 1 MB a file.
+  the player's own words. The limits are the player's: 4 MB a theme, 1 MB a file (`node site/make/limits.test.mjs OUT/cinder.wasm`).
 - `keys.json`: a key that names a file has `"file": "png"` or `"file": "font"`. Stickers' lines are `<file> @ x,y`.
 - After a trap the editor makes a new instance and must hand its files over again. `cinder.js` does that.
 
@@ -297,3 +302,40 @@ The words may hold `{title} {artist} {album} {n} {count} {kind} {clock} {date} {
 | `rail` | also `wave ticks dots` |
 
 A fade (`bg.to` without `bg.split`) must leave `ink` and `dim` readable at its foot, by the same limits as on `bg`.
+
+## v5 (12-29): pictures, moving parts and buttons by hand
+
+The lines are Cinder's `docs/THEME_PICTURES.md`. In the editor:
+
+| File | What |
+|---|---|
+| `make/lines.js` | reads and writes `pic`, `button`, `slider`, `letters`, `viz`, `list` and `back` lines, the `sheet.` and `skin.` lines, and the arithmetic of cutting. No page code: `node site/make/lines.test.mjs OUT/cinder.wasm` |
+| `make/sheets.js` | the sheets, the controls of each such part and the cutter |
+| `make/skin.js` | the other screens' pictures (`skin.`): a tab a part, the cutter with the four lines that keep the corners, `tile`, `sharp`, the ink colours; the preview goes to a screen that shows the part |
+| `make/library.js` | the Library (`library.`): each choice as a small picture drawn by the module, the lists in order, the row, the sizes worth changing |
+| `make/turn.js` | `np.turn = left`: the preview shown as the player is held, boxes and drags in the page’s pixels |
+| `make/variation.js` | variations: the editor keeps the whole theme with a `# variation.of = X` comment; download and share write only what differs |
+| `make/motion.js` | the preview that moves |
+| `make/winamp.js` | a Winamp skin (`.wsz`, or zipped as `.zip`) opened as a theme of its own name: `node site/make/winamp.test.mjs OUT/cinder.wasm` |
+| `make/take.js` | files coming in: chosen, dropped, out of a zip, or a shared theme's own |
+
+A part that a theme places with `layout.all.` is changed on that line, so it stays the same at every text size.
+A new part is added as `layout.all.`.
+
+`parts()` lists these parts with `edit` `free`. The panel reads the line from the text, so a part whose line is
+refused keeps its panel.
+
+`moment(ms, flags, press)` is the module's call for the moving preview: what the next `draw`s show (`ms` of the
+sample song on; `flags` 1 paused, 2 shuffle on, 4 repeat off, 8 not liked; `press` 1 to 24 a button, 101 to 104 a
+slider, 0 none). `ms` -1 goes back to the still picture. A module without it (an older Cinder) has no Play preview
+button.
+
+`lay(base_ptr, base_n, ptr, n)` is the module’s call for a variation: `{"text":…}`, the variation’s lines laid over its
+base’s as the player lays them (`look/vary.rs`), or `{"error":…}`. Without it the variation button is not shown.
+`site.json` gives each theme `of` and `variation`; the gallery shows a family as one card with its variations inside,
+and a variation’s zip holds its base’s folder too.
+
+`wsz(ptr, n)` is the module's call for a Winamp skin, read by Cinder's own reader (`look/import/wsz.rs`) and worn by
+the bundled skin theme. It returns `[u32 bytes after it][u32 n][n bytes of JSON: {"text", "files": [[name, length], …]}
+or {"error"}][the files' bytes]`. Without it a `.wsz` is refused with a sentence. Cassette skins are not taken: a tape
+is a folder of JPEG and BMP pictures, and the module has no decoder for those.

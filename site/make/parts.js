@@ -8,7 +8,7 @@
   var TITLEFIT = /title_px|shorter than the title|title[^.]*does not fit|does not fit[^.]*title|`type\.title`[^.]*(?:wants a number|does not fit)/;
   var $ = function (id) { return document.getElementById(id); };
   function size() { return A.sizeWord(); }
-  function pct(r) { return "left:" + r[0] / 4.8 + "%;top:" + r[1] / 8 + "%;width:" + r[2] / 4.8 + "%;height:" + r[3] / 8 + "%"; }
+  function pct(r) { return window.CinderTurn.css(r); }
   function nameOf(p) { return A.name(p.slot); }
 
   // ---------------------------------------------------------------- which part does a problem belong to
@@ -37,7 +37,7 @@
     list.forEach(function (m) {
       if (seen[m.slot]) return; seen[m.slot] = 1;
       var p = P.filter(function (x) { return x.slot === m.slot; })[0], top = p.rect[1] < 24;
-      var y = p.rect[1], side = p.rect[0] > 240, tall = 26 * 480 / (markEl.clientWidth || 480), under = tags.some(function (g) { return Math.abs(g - y) < tall; }); tags.push(under ? y + p.rect[3] + tall : y);
+      var y = p.rect[1], side = p.rect[0] > window.CinderTurn.page[0] / 2, tall = 26 * window.CinderTurn.page[0] / (markEl.clientWidth || 480), under = tags.some(function (g) { return Math.abs(g - y) < tall; }); tags.push(under ? y + p.rect[3] + tall : y);
       markEl.append(A.h("div", { class: "mk " + m.level, style: pct(p.rect) }, [A.h("span", { class: (under ? "lo " : top ? "in " : "") + (side ? "r" : ""), text: (m.level === "refused" ? "Refused: " : "Warning: ") + nameOf(p) })]));
     });
   }
@@ -69,7 +69,7 @@
   }
 
   // ---------------------------------------------------------------- delete, add back, select
-  function canDelete(p) { var k = A.KEYMAP[p.key]; return !!(k && k.none); }
+  function canDelete(p) { var k = A.KEYMAP[p.key.replace("layout.all.", "layout.big.")]; return !!(k && k.none); }
   CP.canDelete = canDelete;
   var was = {}; // key -> the line a part had before Delete (null: it had none)
   // What this screen can still get: the parts deleted from it, those Cinder leaves out, and words and boxes of one's own.
@@ -80,6 +80,7 @@
     var has = function (s) { return CP.all.some(function (x) { return x.slot === s; }); }, out = [["text", "Your own words"], ["box", "A box or a line"], ["bar", lock ? "Seek bar" : "A bar that follows the song"], ["icon", "A sign: heart, playing or paused, shuffle…"]].map(function (k) {
       var s = D.free(k[0], has); return s && A.KEYMAP[z + s] && { name: k[1], go: function () { put(s, z + (lock ? "lock." : "") + s, room(k[0], lock, +s.slice(-1))); } };
     });
+    if (!lock) out.unshift({ name: "A picture, a button or a slider of your own", go: function () { A.select({ k: "group", id: "pictures" }, {}); } });
     var seen = function (ps) { return ps.filter(function (x) { return x.rect; }).map(function (x) { return x.slot; }); }, now = seen(CP.all);
     var tried = function (s, t) { // tried first: some show nothing here (null), some take another's place, which the name then says
       if (quick) return A.name(s);
@@ -131,7 +132,10 @@
   function copyMenu() {
     A.ask("Copy the " + A.sizeName() + " layout", "Where the parts are and how large. It takes the place of what is there; Undo brings that back.", A.copies()).then(function (z) { if (z) A.copy(z); });
   }
-  CP.gone = function (t, p) { return window.CinderDecor.is(p.slot) ? A.delLine(t, p.key) : A.setLine(t, p.key, "none"); }; // a deleted part of Cinder's leaves a "none"
+  CP.gone = function (t, p) {
+    if (window.CinderSheets.is(p.slot)) return ["all", "big", "huge", "crop"].reduce(function (t2, z) { return A.delLine(t2, "layout." + z + "." + p.slot); }, t); // the theme's own: no line, no part
+    return window.CinderDecor.is(p.slot) ? A.delLine(t, p.key) : A.setLine(t, p.key, "none");
+  }; // a deleted part of Cinder's leaves a "none"
   function del(p) {
     if (!p || !canDelete(p)) return;
     var P = A.P(), i = P.indexOf(p), next = P[i + 1] || P[i - 1];

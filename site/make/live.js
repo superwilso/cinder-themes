@@ -67,7 +67,7 @@
   function outline(rects) {
     chg.replaceChildren();
     if (rects.length > 12) rects = rects.slice(0, 12);
-    rects.forEach(function (r) { chg.append(A.h("div", { class: "chg", style: A.css([r[0] - 3, r[1] - 3, r[2] + 6, r[3] + 6]) })); });
+    rects.map(window.CinderTurn.rect).forEach(function (r) { chg.append(A.h("div", { class: "chg", style: A.css([r[0] - 3, r[1] - 3, r[2] + 6, r[3] + 6]) })); });
   }
 
   // ---------------------------------------------------------------- where it shows

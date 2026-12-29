@@ -14,7 +14,7 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 GITHUB = "https://github.com/superwilso/cinder-themes"
 # Shown on the gallery (themes), theme pages and the share page. Empty: nothing is shown.
-V05_NOTICE = "Themes need Cinder v0.5, which is not out yet. Palettes work on v0.4 today."
+V05_NOTICE = "Themes need Cinder v0.5 or newer. Palettes work on v0.4 too."
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
 FILE_RE = re.compile(r"^[A-Za-z0-9_-][A-Za-z0-9._-]{0,63}$")
 HEX_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
@@ -117,12 +117,36 @@ def card(kind, item, href):
             f'<h2>{esc(name)}</h2><p class="dim">{(about + " " + by).strip()}</p></a>')
 
 
-def gallery(site):
-    themes = "".join(card("themes", t, f"theme/{t['id']}/") for t in site["themes"])
+def base_of(t, site):
+    """The theme a variation starts from, when the site has it."""
+    return next((b for b in site["themes"] if b["id"] == t.get("of")), None)
+
+
+def short_name(t, base):
+    """A variation's name beside its base's: its `variation.name`, else its name without the base's."""
+    rest = t["name"][len(base["name"]):].strip() if t["name"].startswith(base["name"] + " ") else ""
+    return t.get("variation") or rest or t["name"]
+
+
+def family(base, site):
+    """A theme's card, with its variations inside."""
+    own = card("themes", base, f"theme/{base['id']}/")
+    kids = [t for t in site["themes"] if t.get("of") == base["id"]]
+    if not kids:
+        return own
+    links = "".join(f'<li data-light="{int(t["light"])}"><a href="theme/{t["id"]}/">{esc(short_name(t, base))}</a></li>' for t in kids)
+    tone = f' data-light="{int(base["light"])}"' if all(t["light"] == base["light"] for t in kids) else ""
+    return (f'<div class="family"{tone}>{own}<p class="dim">Variations of {esc(base["name"])}:</p>'
+            f'<ul class="vars" aria-label="Variations of {esc(base["name"])}">{links}</ul></div>')
+
+
+def gallery(site, all_size=0):
+    themes = "".join(family(t, site) for t in site["themes"] if not base_of(t, site))
     pals = "".join(card("palettes", p, f"palette/{p['id']}/") for p in site["palettes"])
+    every, words = get_all(sum(not t["builtin"] for t in site["themes"]), all_size)
     body = f"""<div class="hero"><div><h1>Change how your player looks</h1>
-<p>Every picture is drawn by Cinder itself, from the theme's own file. A theme your player would refuse never gets here.</p></div>
-<a class="btn pri" href="make/">Make a theme</a></div>
+<p>Every picture is drawn by Cinder itself, from the theme's own file. A theme your player would refuse never gets here.</p>{words}</div>
+<div class="row"><a class="btn pri" href="make/">Make a theme</a>{every}</div></div>
 <div class="pad" style="padding-top:36px"><div class="section">
 <div class="bar js-only">{seg("What to show", "view", [("Themes", "themes"), ("Palettes", "palettes")], "themes")}
 {seg("Light or dark", "tone", [("All", "all"), ("Light", "light"), ("Dark", "dark")], "all")}
@@ -165,10 +189,17 @@ def steps(items):
     return '<ol class="steps">' + "".join(f"<li>{i}</li>" for i in items) + "</ol>"
 
 
+def of_line(base):
+    return f'<p>A variation of <a href="../{base["id"]}/">{esc(base["name"])}</a>.</p>' if base else ""
+
+
 def theme_page(t, site):
     name, tid = esc(t["name"]), t["id"]
     pal = next((p["name"] for p in site["palettes"] if p["id"] == t.get("palette")), t.get("palette"))
     editor = f'<a class="btn{" pri" if t["builtin"] else ""}" href="../../make/?from={tid}">Change it in the editor</a>'
+    if "of" in t:  # a Cinder that knows variations; its editor has the button too
+        editor += f'<a class="btn" href="../../make/?from={tid}&amp;vary=1">Make a variation</a>'
+    base = base_of(t, site)
     if t["builtin"]:
         buttons = editor
         how = (f'<section class="stack tight"><h2 class="sub">On your player</h2><p>{name} is already on the player. '
@@ -176,8 +207,8 @@ def theme_page(t, site):
     else:
         buttons = f'<a class="btn pri" href="{tid}.zip" download>Download (zip)</a>{editor}'
         how = (f'<section class="stack tight"><h2 class="sub">Put it on your player</h2>'
-               + steps(["Download the folder and unzip it.",
-                        "Connect the player and copy the folder into <span class=\"mono\">cinder_themes</span>, in the root of its internal memory. Make that folder if it is not there.",
+               + steps(["Download the zip and unzip it." if base else "Download the folder and unzip it.",
+                        f"Connect the player and copy {'both folders' if base and not base['builtin'] else 'the folder'} into <span class=\"mono\">cinder_themes</span>, in the root of its internal memory. Make that folder if it is not there.",
                         "On the player, open Settings, Look, Theme and pick it."])
                + '<p class="dim">The player asks Keep or Go back. With no answer it goes back by itself.</p></section>'
                + f'<section class="stack tight"><h2 class="sub">If you use Flint</h2><p>Flint is a separate app for the PC. Open Themes, then Shared themes, and press Install beside {name}.</p></section>')
@@ -187,7 +218,7 @@ def theme_page(t, site):
         figs += "<figure>" + "".join(img("../../", "themes", tid, t["name"], s["id"], s["name"], z, m, z == "big" and m == "day")
                                       for m in ("day", "night") for z in ("big", "huge")) + f'<figcaption>{esc(s["name"])}</figcaption></figure>'
     body = f"""<div class="split"><div class="side">
-<div class="stack tight"><h1>{name}</h1>{f'<p>{esc(sentence(t["about"]))}</p>' if t.get("about") else ""}<p class="dim">{meta}</p></div>
+<div class="stack tight"><h1>{name}</h1>{f'<p>{esc(sentence(t["about"]))}</p>' if t.get("about") else ""}<p class="dim">{meta}</p>{of_line(base)}</div>
 {notice()}
 <div class="stack">{buttons}</div>
 {swatches(t)}{f'<p class="dim">Uses the {esc(pal)} palette.</p>' if pal else ""}
@@ -195,7 +226,7 @@ def theme_page(t, site):
 <div class="shots"><div class="bar js-only"><span class="lab"><span class="dim">Text size</span>{seg("Text size", "size", [("Big", "big"), ("Huge", "huge")], "big")}</span>
 <span class="lab"><span class="dim">See it by</span>{seg("Day or night", "mode", [("Day", "day"), ("Night", "night")], "day")}</span></div>
 <div class="grid">{figs}</div></div></div>
-{conf_block(t, "theme.conf, the whole theme")}"""
+{conf_block(t, "theme.conf, only what differs" if base else "theme.conf, the whole theme")}"""
     return page(f"{t['name']}, Cinder themes", body, "../../", "gallery", ["theme.js"])
 
 
@@ -230,7 +261,7 @@ def palette_page(p, site):
 
 
 # ---- share, make, 404
-def share_page(has_check):
+def share_page(has_check, bases):
     body = f"""<div class="pad"><div class="share"><h1>Share a theme</h1>
 <p>Paste its theme.conf, or drop the file on the box. Nothing is sent until you press the button.</p>
 {notice()}
@@ -244,7 +275,7 @@ def share_page(has_check):
 <p class="dim">The check on this page uses code from Cinder, which is under the PolyForm Noncommercial licence, not this repository's MIT.</p>
 <noscript><p>This page needs JavaScript. Without it, <a href="{GITHUB}/issues/new?template=theme.yml">open the form on GitHub</a> and paste the file there.</p></noscript>
 </div></div>"""
-    return page("Share a theme, Cinder themes", body, "../", "share", (["cinder.js"] if has_check else []) + ["share.js"])
+    return page("Share a theme, Cinder themes", body, "../", "share", (["cinder.js"] if has_check else []) + ["share.js"], data=inline_json(bases))
 
 
 def make_page():
@@ -261,7 +292,7 @@ SITE_URL = "https://superwilso.github.io/cinder-themes/"
 def editor_data(site):
     """What the editor needs from site.json: the screens, and every theme's and palette's file."""
     d = {"screens": site["screens"],
-         "themes": [{**{k: t[k] for k in ("id", "name", "builtin", "conf")}, "files": t.get("files", [])} for t in site["themes"]],
+         "themes": [{**{k: t[k] for k in ("id", "name", "builtin", "conf")}, "files": t.get("files", []), "of": t.get("of")} for t in site["themes"]],
          "notice": V05_NOTICE,
          "palettes": [{k: p[k] for k in ("id", "name", "builtin", "conf")} for p in site["palettes"]]}
     return inline_json(d)
@@ -282,7 +313,7 @@ def settings_files(site, out):
 
 
 # The editor's scripts, in the order they load.
-EDITOR_JS = ("files.js", "shape.js", "decor.js", "colours.js", "parts.js", "live.js", "top.js", "editor.js")
+EDITOR_JS = ("files.js", "shape.js", "decor.js", "lines.js", "colours.js", "parts.js", "live.js", "top.js", "sheets.js", "skin.js", "library.js", "turn.js", "variation.js", "winamp.js", "take.js", "motion.js", "editor.js")
 
 
 def editor_files(site, out):
@@ -338,10 +369,12 @@ def check_site(site, out):
                             die(f"shots/{kind}/{it['id']}/{s}-{z}-{m}{SHOT} is missing")
 
 
-def theme_zip(t, themes_dir):
+def theme_zip(t, themes_dir, base=None):
+    """The theme's folder; a variation of a shared theme brings that one's folder too (its own first, which is what
+    the editor opens)."""
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
-        for f in sorted(t["files"]):
+        for t, f in [(x, f) for x in (t, base) if x and not x["builtin"] for f in sorted(x["files"])]:
             src = themes_dir / t["id"] / f
             if not src.is_file():
                 die(f"{src} is missing: the zip of {t['id']} is made from it")
@@ -351,17 +384,48 @@ def theme_zip(t, themes_dir):
     return buf.getvalue()
 
 
+ALL_ZIP, PLAYER_HOLDS = "all-themes.zip", 128  # Cinder's look::MAX_THEMES
+
+
+def all_zip(site, themes_dir):
+    """Every shared theme in one zip, each folder under cinder_themes/, so it goes to the player's root as it is."""
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for t in site["themes"]:
+            if t["builtin"]:
+                continue  # the player has these
+            for f in sorted(t["files"]):
+                src = themes_dir / t["id"] / f
+                if not src.is_file():
+                    die(f"{src} is missing: the zip of every theme is made from it")
+                zi = zipfile.ZipInfo(f"cinder_themes/{t['id']}/{f}", ZIP_DATE)
+                zi.compress_type, zi.external_attr = zipfile.ZIP_DEFLATED, 0o644 << 16
+                z.writestr(zi, src.read_bytes())
+    return buf.getvalue()
+
+
+def get_all(count, size):
+    """The words and the button for that zip."""
+    if not count:
+        return "", ""
+    more = f" There are {count} and a player holds {PLAYER_HOLDS} themes at most, so delete the folders you do not want." if count > PLAYER_HOLDS else ""
+    mb = f"{size / 1048576:.1f} MB" if size >= 104858 else f"{max(1, round(size / 1024))} KB"
+    return (f'<a class="btn" href="{ALL_ZIP}" download>Get all {count} shared themes</a>',
+            f'<p class="dim">Get all is one zip ({mb}). Unzip it, then copy the <span class="mono">cinder_themes</span> folder to the root of your player’s internal memory.{more}</p>')
+
+
 def build(out, base, themes_dir, size_text):
     global FOOT, SHOT
     SHOT = ".webp" if any((out / "shots").rglob("*.webp")) else ".png"
     FOOT = f"After one visit this site works offline, except pictures you have not opened yet. That keeps about {size_text}."
     site = json.loads((out / "site.json").read_text())
     check_site(site, out)
-    files = {"index.html": gallery(site).encode()}
+    every = all_zip(site, themes_dir)
+    files = {"index.html": gallery(site, len(every)).encode(), ALL_ZIP: every}
     for t in site["themes"]:
         files[f"theme/{t['id']}/index.html"] = theme_page(t, site).encode()
         if not t["builtin"]:
-            files[f"theme/{t['id']}/{t['id']}.zip"] = theme_zip(t, themes_dir)
+            files[f"theme/{t['id']}/{t['id']}.zip"] = theme_zip(t, themes_dir, base_of(t, site))
             for f in sorted(t["files"]):  # the editor starts from a theme with its pictures and font
                 if f != "theme.conf":
                     files[f"theme/{t['id']}/files/{f}"] = (themes_dir / t["id"] / f).read_bytes()
@@ -369,7 +433,7 @@ def build(out, base, themes_dir, size_text):
         files[f"palette/{p['id']}/index.html"] = palette_page(p, site).encode()
         files[f"palette/{p['id']}/{p['id']}.palette"] = p["conf"].encode()
     has_wasm = (out / "cinder.wasm").is_file()
-    files["share/index.html"] = share_page(has_wasm).encode()
+    files["share/index.html"] = share_page(has_wasm, {t["id"]: t["conf"] for t in site["themes"]}).encode()
     for path, data in editor_files(site, out).items():
         files["make/" + path] = data
     for path, data in settings_files(site, out).items():
@@ -395,8 +459,8 @@ def build(out, base, themes_dir, size_text):
     pre = ["", "style.css", "site.js", "theme.js", "share.js", "404.html"]
     pre += [p.removesuffix("index.html") for p in files if p.endswith("/index.html")]
     pre += [f for f in files if f.startswith("fonts/") and f.endswith(".woff2")]
-    pre += [f for f in files if f.endswith((".zip", ".palette"))]
-    pre += [f for f in ("cinder.js", "make/files.js", "make/shape.js", "make/parts.js", "make/editor.js", "make/editor.css", "settings/conf.js", "settings/settings.js", "settings/settings.css") if f in files]  # cinder.wasm (2 MB) is kept once the editor or share page fetched it
+    pre += [f for f in files if f.endswith((".zip", ".palette")) and f != ALL_ZIP]  # the same themes again
+    pre += [f for f in ("cinder.js", *("make/" + f for f in EDITOR_JS), "make/editor.css", "settings/conf.js", "settings/settings.js", "settings/settings.css") if f in files]  # cinder.wasm (2 MB) is kept once the editor or share page fetched it
     for kind in ("themes", "palettes"):
         for it in site[kind]:
             pre += [f"shots/{kind}/{it['id']}/{s}-big-day{SHOT}" for s in ("np", "songs")]

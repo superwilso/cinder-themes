@@ -71,6 +71,7 @@
   // ---------------------------------------------------------------- what a setting may hold
   function whole(t) { return /^[+-]?\d+$/.test(t.trim()) ? +t : NaN; }
   function has(s, v) { return s.options.some(function (o) { return o[0] === v; }); }
+  function words(v) { return v.split(/[\s,]+/).filter(Boolean); }
   var ID = /^[A-Za-z0-9][A-Za-z0-9 ._-]*$/;
   function good(s, v) { // would the player take it as it is
     var list = v.split(",");
@@ -83,6 +84,7 @@
       case "curve": return numbers() && list.every(function (t, i) { return !i || +t >= +list[i - 1]; });
       case "each": return list.length <= s.names.length && list.every(function (w) { return has(s, w.trim()); }); // the ones left out keep their default
       case "tools": return v === "" || (list.length >= 2 && list.length <= 5 && list.every(function (w) { return has(s, w); }));
+      case "lists": return words(v).every(function (w) { return has(s, w); }); // "" is the theme's own
       case "minutes": return whole(v) >= 0 && whole(v) < 1440;
       case "time": return /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
       case "theme": return ID.test(v) || (s.empty && v === "");
@@ -107,11 +109,29 @@
     if (s.key === "big_view") drop("ui_scale");
     if (s.key === "eq" && this.saved("jack_eq") == null) drop("jack_eq");
   };
-  P.put = function (key, v) { if (this.saved(key) === v) this.changes.delete(key); else this.changes.set(key, v); };
+  // The Library's lists as the player shows them (cinder-ui lib5/arrange.rs `shown`): Folders is its own switch,
+  // at the end if the order leaves it out.
+  P.shown = function (s) {
+    var on = this.value(FOLDERS) === "1", v = words(this.value(s));
+    var out = (v.length ? v : words(s.first)).filter(function (w, i, all) { return all.indexOf(w) === i && has(s, w) && (on || w !== "folders"); });
+    if (on && out.indexOf("folders") < 0) out.push("folders");
+    return out.length ? out : ["songs"];
+  };
+  var FOLDERS = { key: "v5_folders", kind: "switch", default: "1" };
+  // The lists and their order are dragged on the player, so Cinder's settings.json leaves them out. They are added here.
+  var LISTS = { key: "v5_lib_lists", page: "Look", group: "", label: "Library lists", kind: "lists", default: "", first: "songs,albums,artists,playlists,audiobooks,folders",
+    options: [["songs", "Songs"], ["albums", "Albums"], ["artists", "Artists"], ["playlists", "Playlists"], ["audiobooks", "Audiobooks"], ["folders", "Folders"], ["genres", "Genres"], ["recent", "Recently added"]],
+    help: "Tick a list to show it. The arrows set the order. Folders is the Folders setting too, and Audiobooks shows only where it is installed" };
+  function withOwn(data) { // Cinder's list of settings, with the ones only the page adds
+    var v5 = data.v5, at = v5.findIndex(function (s) { return s.key === "v5_lib_layout"; });
+    if (at >= 0 && !v5.some(function (s) { return s.key === LISTS.key; })) v5.splice(at + 1, 0, LISTS);
+    return data;
+  }
+  P.put = function (key, v) { if (this.saved(key) === v || v === "" && this.saved(key) == null) this.changes.delete(key); else this.changes.set(key, v); };
   P.save = function (name, text) { // -> the file's text with this player's changes to it
     var self = this;
     return edit(text, new Map(Array.from(this.changes).filter(function (c) { return self.file(c[0]) === name; })));
   };
 
-  root.CinderConf = { MAIN: MAIN, OWN: OWN, decode: decode, parse: parse, edit: edit, good: good, Player: Player };
+  root.CinderConf = { MAIN: MAIN, OWN: OWN, decode: decode, parse: parse, edit: edit, good: good, Player: Player, FOLDERS: FOLDERS, withOwn: withOwn };
 })(typeof window === "undefined" ? globalThis : window);

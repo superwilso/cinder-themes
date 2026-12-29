@@ -17,17 +17,25 @@
     return e;
   }
   function cap(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
-  function pname(slot, line) { return DC.is(slot) ? DC.name(slot, line || (CP.all.filter(function (p) { return p.slot === slot; })[0] || {}).value) : slot === "title" && D.screens[S.screen].id === "lock" ? "Title" : (PART[slot] || [cap(slot.replace(/[._]/g, " "))])[0]; }
+  function pname(slot, line) { return CS.is(slot) ? CS.name(slot, line) : DC.is(slot) ? DC.name(slot, line || (CP.all.filter(function (p) { return p.slot === slot; })[0] || {}).value) : slot === "title" && D.screens[S.screen].id === "lock" ? "Title" : (PART[slot] || [cap(slot.replace(/[._]/g, " "))])[0]; }
   function mode(p) { return p.edit === "words" || p.edit === "style" ? p.edit : "free"; } // an older module sends no edit: free
 
   var KEYS, KEYMAP = {}, P = [], names = null, hist = [], ahead = [], lastGroup = null, lastT = 0, pending = 0, ctls = [], boxes = {}, gesture = 0, barKey = "";
   var S = { text: "", from: "", id: "",  screen: 0, size: 0, night: false, sample: 0, sel: { k: "group", id: "colours" }, key: null, prob: null, hl: null, stk: 0 }; // size: 0 Big, 1 Huge, 2 Big with the cropped cover; hl: a style part shown as selected; stk: the sticker (1-4) being moved
-  var CF = window.CinderFiles, FILES = {}, FSUP = false, alsoBoxes = {}, saidStore = false, loadTok = 0; // FILES: name -> bytes, the theme's own files
-  var CP = window.CinderParts; // parts.js
+  var CF = window.CinderFiles, FILES = {}, FSUP = false, alsoBoxes = {}, saidStore = false; // FILES: name -> bytes, the theme's own files
+  var CP = window.CinderParts, CS = window.CinderSheets, LN = window.CinderLines, CM = window.CinderMotion, TK = window.CinderTake, SK = window.CinderSkin, LB = window.CinderLibrary, TN = window.CinderTurn, VA = window.CinderVariation, API; // parts.js, sheets.js, lines.js, motion.js, take.js
   function sizeWord() { return S.size === 1 ? "huge" : S.size === 2 && D.screens[S.screen].id === "np" ? "crop" : "big"; } // the column of a theme's lines the screen shown reads
   var SIZES = { big: "Big", huge: "Huge", crop: "Cropped cover" };
-  function liveParts() { CP.all = cinder.parts(S.text, S.screen, S.size, S.night); return CP.all.filter(function (p) { return p.rect; }); } // deleted ones (rect null) are the Add back chips
-  var cv = $("cv"), cx = cv.getContext("2d"), ta = $("src"), hot = $("hot");
+  function liveParts() {
+    TN.set(D.screens[S.screen].id === "np" && get(S.text, "np.turn") === "left");
+    CP.all = cinder.parts(S.text, S.screen, S.size, S.night);
+    CP.all.forEach(function (p) { p.rect = TN.rect(p.rect); if (p.also) p.also = p.also.map(TN.rect); });
+    CP.all.forEach(function (p) { // a picture part or words placed by one `all` line are changed there, for every size
+      var all = (DC.is(p.slot) || CS.is(p.slot)) && p.key.replace(/^layout\.\w+\./, "layout.all.");
+      if (all && get(S.text, p.key) == null && get(S.text, all) != null) p.key = all;
+    });
+    return CP.all.filter(function (p) { return p.rect; }); } // deleted ones (rect null) are the Add back chips
+  var cv = $("cv"), ta = $("src"), hot = $("hot");
 
   // ---------------------------------------------------------------- the text: lines "key = value  # comment"
   function lineRe(k) { return new RegExp("^([ \\t]*" + k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "[ \\t]*=[ \\t]*)((?:\"[^\"\\n]*\"|.)*?)([ \\t]+#(?:[ \\t].*)?)?$", "m"); } // a comment is " # ": a colour in a line is not one, nor what is in "quotes"
@@ -119,11 +127,12 @@
   function startFrom(kind, id) {
     var list = kind === "palette" ? D.palettes : D.themes, x = list.filter(function (y) { return y.id === id; })[0] || D.themes[0], text = kind === "palette" ? D.themes[0].conf : x.conf;
     if (kind === "palette") text = CC.choose(text, x.id, x.builtin, IO);
+    if (x.of) text = VA.whole(text, (VA.theme(x.of) || {}).conf) || text; // a shared variation opens whole
     return { text: setLine(text, "name", ("My " + x.name).slice(0, 16)), from: x.name, id: x.id, kind: kind };
   }
   function begin(kind, id) { // take the place of what is open; undo brings it back
     var old = kind === "earlier" && earlier()[id], s = old ? { text: old.text, from: old.from } : startFrom(kind, id); setAside(); edit(s.text, "again" + (++gesture)); S.from = s.from; S.id = old && old.id || newId();
-    if (old) { clearFiles(); CF.store.kept(S.id).then(function (fs) { Object.keys(fs).forEach(function (n) { putFile(n, fs[n]); }); names = null; changed(); }); } else loadThemeFiles(kind === "theme" ? id : "");
+    if (old) { clearFiles(); CF.store.kept(S.id).then(function (fs) { Object.keys(fs).forEach(function (n) { putFile(n, fs[n]); }); names = null; changed(); }); } else TK.themeFiles(kind === "theme" ? id : "");
     S.size = eff("np.cover") === "crop" ? 2 : S.size === 2 ? 0 : S.size;
     note((old ? "“" + old.name + "” is open again" : "Started from " + s.from) + ". Undo brings back what you had."); syncView(); select({ k: "group", id: "colours" }); changed();
   }
@@ -163,9 +172,9 @@
   ];
   function textSlot(key) { return /\.(title|text\.\d|lock\.(time|date|title|artist))$/.test(key); }
   function limits(f, p) { // what a number of a part may be: on the screen, and as large as the player takes
-    var r = p.rect || [0, 0, 480, 800], own1 = DC.is(p.slot), kd = DC.kind(p.slot), lk = SH.lock(p);
-    return f.id === "left" ? [0, 480 - r[2]] : f.id === "top" ? [own1 ? 36 : 0, 800 - r[3]] : f.id === "width" ? [kd === "box" ? 1 : 44, 480 - r[0]]
-      : f.id === "height" ? (kd === "bar" ? [4, Math.min(80, 800 - r[1])] : [own1 ? 1 : 44, 800 - r[1]]) : f.id === "size" ? [12, kd === "icon" ? Math.min(160, 480 - r[0], 800 - r[1]) : lk || own1 ? 160 : 72] : [44, 120];
+    var W = TN.page[0], H = TN.page[1], r = p.rect || [0, 0, W, H], own1 = DC.is(p.slot), kd = DC.kind(p.slot), lk = SH.lock(p);
+    return f.id === "left" ? [0, W - r[2]] : f.id === "top" ? [own1 ? 36 : 0, H - r[3]] : f.id === "width" ? [kd === "box" ? 1 : 44, W - r[0]]
+      : f.id === "height" ? (kd === "bar" ? [4, Math.min(80, H - r[1])] : [own1 ? 1 : 44, H - r[1]]) : f.id === "size" ? [12, kd === "icon" ? Math.min(160, W - r[0], H - r[1]) : lk || own1 ? 160 : 72] : [44, 120];
   }
   function own(p) { return !DC.is(p.slot) && get(S.text, p.key) || p.value; } // the file's own words for it, else the line Cinder works out
   function part(slot) { return P.filter(function (p) { return p.slot === slot; })[0]; }
@@ -241,7 +250,8 @@
   }
   function choices(key) { return (KEYMAP[key].options || []).map(function (o) { return [o, wordFor(key, o)]; }); }
   function otherSizes(root, key, cur) { // a part of one's own is on one size until it is put on the others
-    var here = key.split(".")[1], zs = (/\.lock\./.test(key) ? ["big", "huge"] : ["big", "huge", "crop"]).filter(function (z) { return z !== here; }), names = zs.map(function (z) { return SIZES[z]; }).join(" and ");
+    var here = key.split(".")[1]; if (here === "all") return;
+    var zs = (/\.lock\./.test(key) ? ["big", "huge"] : ["big", "huge", "crop"]).filter(function (z) { return z !== here; }), names = zs.map(function (z) { return SIZES[z]; }).join(" and ");
     var at = function (z) { return key.replace(/^layout\.\w+/, "layout." + z); }, say = h("small", { class: "sub2" });
     var btn = h("button", { type: "button", class: "btn", text: "Put it on " + names + " too", onclick: function () {
       edit(zs.reduce(function (t, z) { return setLine(t, at(z), cur()); }, S.text), "sizes" + (++gesture)); note("It is on every size now, in the same place. Undo takes that back.");
@@ -289,7 +299,7 @@
       ctls.push(function () { tb.forEach(function (b, i) { b.setAttribute("aria-pressed", get(S.text, bk(one1[i][0])) !== "none"); }); });
     }
     var centre = h("button", { type: "button", class: "btn", text: "Centre the box", onclick: function () {
-      var p = part(slot); if (p) write(move(own(p), Math.round((480 - p.rect[2]) / 2) - p.rect[0], 0));
+      var p = part(slot); if (p) write(move(own(p), Math.round((TN.page[0] - p.rect[2]) / 2) - p.rect[0], 0));
     } });
     var back = h("button", { type: "button", class: "btn", text: "Put it back", onclick: function () { edit(delLine(S.text, part(slot).key), "back:" + slot); buildPanel(); } });
     root.append(h("div", { class: "btns" }, [centre, DC.is(slot) ? null : back])); whereLine(root, p0);
@@ -309,7 +319,9 @@
       var q = k.key.split("."), size = q[0] === "layout" ? 1 : q[0] === "size" && table.test(q[1]) ? 2 : 0; if (!size || q[size] !== from) return;
       if (size === 1) { var m = rest.exec(q.slice(2).join(".")); if (np ? m : lock ? !m || m[1] !== "lock" : !m || m[1] === "lock") return; }
       q[size] = to; var tk = q.join("."); if (!KEYMAP[tk]) return;
-      var v = get(S.text, k.key); if (v == null) v = size === 2 ? eff(k.key) : place[k.key];
+      var v = get(S.text, k.key);
+      if (v == null && size === 1 && get(S.text, "layout.all." + q.slice(2).join(".")) != null) { t = delLine(t, tk); return; } // one line for every size: the other one follows it
+      if (v == null) v = size === 2 ? eff(k.key) : place[k.key];
       if (v == null && DC.is(q.slice(lock ? 3 : 2).join("."))) t = delLine(t, tk); // words and boxes the other size has and this one does not
       if (v != null && v !== "" && v !== eff(tk)) t = setLine(t, tk, v);
     });
@@ -327,7 +339,7 @@
     "shape.cover": "Cover shape", "cover.filter": "Cover printed in", "page.pattern": "Pattern on the page", "type.title.effect": "Behind the title", row: "Rows", "row.sel": "Selected row", chip: "Chips", "switch": "Switches", play: "Play button", rail: "Seek bar", toolbar: "Bottom buttons", "return": "Return bar",
     "type.font.file": "Your own font", "picture.frame": "Cover frame", header: "Headers", "np.cover": "Cover size", "np.count": "Count under the title", "np.tint": "Tint from the cover", "np.lyrics": "Lyrics over the cover", hud: "Volume readout",
     "np.night_cover": "Cover at night", "np.night_next": "Next songs at night", name: "Name", author: "Author", about: "One line about it", version: "Version", format: "Format", density: "Made for", palette: "Palette",
-    "bg.to": "Background fades to", "bg.split": "Background changes at, px down"
+    "bg.to": "Background fades to", "bg.split": "Background changes at, px down", "np.bar": "Status bar over Now Playing", "np.turn": "Now Playing on its side", "art.from": "Art the listener may add"
   };
   var SIZE_WORDS = { top: "Top of the page", cover_top: "Cover, from the top", cover_h: "Cover height", title_top: "Title, from the top", title_px: "Title text", title_lh: "Space between title lines", artist_px: "Artist text", heart: "Like button", heart_icon: "Heart inside it",
     rail_top: "Seek bar, top of its touch area", rail_bot: "Seek bar, foot of its touch area", rail_h: "Seek bar thickness", thumb: "Seek bar dot", times_px: "Times text", times_base: "Times, from the top", row_top: "Play row, from the top", side_w: "Shuffle and repeat, width", side_icon: "Shuffle and repeat, icon",
@@ -335,14 +347,14 @@
     search: "Search button", chips_h: "Chip row height", chip_h: "Chip height", chip_px: "Chip text", chip_icon: "Chip icon", cover: "Row cover", gap: "Space beside the cover", sub_px: "Second line text", title_base: "Title, from the row's top", sub_base: "Second line, from the row's top",
     ret_h: "Return bar height", ret_edge: "Return bar edge", ret_cover: "Return bar cover", ret_title_px: "Return bar title", ret_sub_px: "Return bar second line", play: "Return bar play button", row_max: "Largest row height", row: "Row height", pin_h: "Pin height", name_px: "Name text", row_h: "Row height" };
   function keyName(key) { // a line of the file as a person would say it
-    var k = KEYMAP[key], p = key.split("."), z = { big: "Big", huge: "Huge", crop: "Cropped cover" };
+    var k = KEYMAP[key], p = key.split("."), z = { big: "Big", huge: "Huge", crop: "Cropped cover", all: "every size" };
     if (p[0] === "layout" && z[p[1]]) { var s = p.slice(2).join("."); return pname(s.replace(/^lock\./, ""), get(S.text, key)) + (p[2] === "lock" ? " on the lock screen" : "") + ", " + z[p[1]]; }
     if (p[0] === "size" && p.length > 3) return label(k || { key: key, group: "sizes" }) + ", " + z[p[2]];
     if (/^(day|night)\./.test(key)) return label(k || { key: key }) + " (" + p[0] + ")";
     return k ? label(k) : key;
   }
   function plain(t) { // what the player says, with the lines' names in words
-    var s = t.replace(/^line \d+:\s*/, "").replace(/`([a-z][\w.]*)`|\b((?:day|night)\.[a-z_.]*[a-z_])/g, function (all, a, b) { var key = a || b; return KEYMAP[key] ? keyName(key) : key; });
+    var s = t.replace(/^line \d+:\s*/, "").replace(/`([a-z][\w.]*)`|\b((?:day|night)\.[a-z_.]*[a-z_])/g, function (all, a, b) { var key = a || b; return KEYMAP[key] ? keyName(key) : CS.is(key) ? CS.name(key) : key; });
     return cap(s.replace(/^colours: /i, "").replace("expected `key = value`", "this line is not a setting: one is a name, then =, then a value")
       .replace(/\b(\d{4,}) bytes(, at most )?(\d+)?/g, function (_, n, most, m) { return kb(+n) + (most || "") + (m ? kb(+m) : ""); })
       .replace(/`format = (\S+)`: this Cinder reads format (\d+)/, "the file says it is format $1, and this Cinder reads only format $2").replace(/: contrast ([\d.]+), needs at least ([\d.]+)/, " is too faint to read (contrast $1, needs $2)"));
@@ -380,7 +392,7 @@
   // the player's words for a choice, as a person would say them. The key's own first, then any key's.
   var SAY = { rule: "Line between", card: "Cards", plain: "Plain", mono: "Typewriter", caps: "Capitals", center: "Centred", wash: "Tinted", bar: "Bar at the side", caret: "Arrow", ring: "Ring", outline: "Outline", fill: "Filled", underline: "Underlined", bracket: "In brackets",
     square: "Square", pill: "Rounded", check: "Tick box", disc: "Filled circle", text: "Words in brackets", line: "Line and dot", thin: "Thin line", cells: "Blocks", edge: "Edge to edge", wave: "Wave", ticks: "Ruler", dots: "Dots", labels: "Icons and words", icons: "Icons", mini: "Full", slim: "Slim",
-    whole: "Whole", crop: "Cropped", off: "Off", on: "On", full: "Full", minimal: "Small", small: "Small", big: "Big", huge: "Huge", compact: "Compact", none: "None", circle: "Circle", arch: "Arch", hexagon: "Hexagon", ticket: "Ticket", slant: "Slanted", diamond: "Diamond",
+    whole: "Whole", crop: "Cropped", show: "Shown", hide: "Hidden", left: "Turned", wsz: "A Winamp skin", tape: "A cassette tape", off: "Off", on: "On", full: "Full", minimal: "Small", small: "Small", big: "Big", huge: "Huge", compact: "Compact", none: "None", circle: "Circle", arch: "Arch", hexagon: "Hexagon", ticket: "Ticket", slant: "Slanted", diamond: "Diamond",
     duotone: "Two colours", halftone: "Newspaper dots", grid: "Grid", lines: "Lines", stars: "Stars", checks: "Checks", shadow: "Shadow", print: "Misprint", left: "Left", right: "Right", top: "Top", bottom: "Bottom", filled: "Filled", "as-is": "As it is", upper: "Capitals", lower: "Small letters", solid: "Solid", dashed: "Dashed" };
   var SAYS = { "cover.filter": { mono: "Greys" }, "play": { ring: "Circle", text: "Word" }, "type.font": { mono: "Typewriter" }, "page.pattern": { dots: "Dots" }, "toolbar": { text: "Words in brackets", pill: "Rounded bar" }, "row.sel": { bar: "Bar at the side" } };
   function wordFor(key, o) { return (SAYS[key] || {})[o] || SAY[o] || cap(String(o).replace(/[-_]/g, " ")); }
@@ -433,7 +445,7 @@
     } else { // text, layout (the line's own words)
       var t = h("input", { type: "text", maxlength: k.kind === "text" ? k.hi : null, placeholder: k.help || "", spellcheck: "false", "aria-label": label(k) });
       t.addEventListener("input", function () { var v = t.value.trim(); if (v) set(v); else edit(delLine(S.text, key), "k:" + key); });
-      if (k.file && FSUP) parts.push(fileCtl(k)); // its line is the file's name, and where a sticker is: the buttons and dragging write both
+      if (k.file && FSUP) parts.push(TK.fileCtl(k)); // its line is the file's name, and where a sticker is: the buttons and dragging write both
       else { parts.unshift(t); sync = function () { if (document.activeElement !== t) t.value = get(S.text, key) || ""; }; }
     }
     var where = h("p", { class: "where", role: "status", hidden: true });
@@ -443,11 +455,13 @@
     ctls.push(function () { sync(); back.hidden = lineNo(S.text, key) < 0 || (k["default"] != null && get(S.text, key) === String(k["default"])); }); // nothing to put back when it is Cinder's own
     return el;
   }
-  var ADV = 7, GROUPS = [ // from ADV on: Advanced
+  var ADV = 9, GROUPS = [ // from ADV on: Advanced
     ["colours", "Colours", "Day and night. A palette sets them all at once. Pick a colour and the palette becomes the theme's own colours, to change one by one.", function () { return get(S.text, "palette") || ""; }],
     ["type", "Letters", "Font, weight and size of the letters.", function () { return wordFor("type.font", eff("type.font")); }],
     ["shape", "Shapes", "Corners of buttons, tiles and covers, and the lines between rows.", function () { return ""; }],
-    ["pictures", "Pictures", "A frame for the cover, stickers, and your own play and skip buttons. PNG files, 1 MB each at most.", function () { return ""; }],
+    ["pictures", "Pictures and buttons", "Pictures, buttons and sliders of your own, a frame for the cover, and stickers.", function () { return ""; }],
+    ["skins", "Pictures on other screens", "", function () { return ""; }],
+    ["library", "Library", "", function () { return ""; }],
     ["parts", "Rows and buttons", "How rows, chips, switches and bars look.", function () { return ""; }],
     ["now_playing", "Now Playing choices", "What the Now Playing screen shows.", function () { return ""; }],
     ["about", "Name and notes", "Who made it and what it is.", function () { return ""; }],
@@ -456,7 +470,10 @@
   function groupPanel(id) {
     var g = GROUPS.filter(function (x) { return x[0] === id; })[0], root = h("div", { class: "panel" });
     root.append(h("div", {}, [h("h2", { text: g[1] }), h("p", { class: "dim", text: g[2] })]));
-    var ks = KEYS.filter(function (k) { return k.group === id && k.key !== "format"; }), size = sizeWord();
+    if (id === "skins" || id === "library") { root.replaceChildren(); root.append(id === "skins" ? SK.panel() : LB.panel()); return root; }
+    var ks = KEYS.filter(function (k) { return k.group === id && k.key !== "format" && !/^(sheet|skin)\./.test(k.key); }), size = sizeWord();
+    if (id === "pictures") root.append(CS.section());
+    if (id === "about") VA.panel(root);
     if (id === "colours") ks = ["palette", "day.", "night.", "colour."].reduce(function (a, m) { return a.concat(ks.filter(function (k) { return k.key.indexOf(m) === 0; })); }, []);
     if (id === "sizes") { // a long list: one table at a time
       var tab = function (k) { return k.key.split(".").slice(1, 3).join("."); }, tabs = [], seen = {};
@@ -487,7 +504,8 @@
     var panel = $("panel"); ctls = [];
     panel.replaceChildren();
     if (many.length > 1) { panel.append(manyPanel()); $("drag-help").hidden = false; reconcile(); syncAll(); marks(); S.key = null; placeHot(); return; }
-    if (S.sel.k === "part") {
+    if (S.sel.k === "part" && CS.is(S.sel.slot) && CS.has(S.sel.slot)) { S.key = CS.key(S.sel.slot); panel.append(CS.panel(S.sel.slot)); }
+    else if (S.sel.k === "part") {
       var p = part(S.sel.slot) || anyPart(S.sel.slot);
       if (p && mode(p) === "style") { S.hl = p.slot; S.sel = { k: "group", id: (KEYMAP[p.key] || {}).group || "parts" }; } // a style part is its key's own control
       else if (p) { S.key = p.key; panel.append(partPanel(p.slot)); } else S.sel = { k: "group", id: "colours" };
@@ -504,7 +522,7 @@
     if (matchMedia("(max-width:900px)").matches) $("panel").scrollIntoView();
     if (e && e.detail === 0) { var t = $("panel").querySelector("h2"); if (t) { t.tabIndex = -1; t.focus(); } }
   }
-  function select(sel, e) { S.sel = sel; S.hl = null; S.stk = 0; many = []; CL.off(); buildPanel(); if (e) toPanel(e); }
+  function select(sel, e) { if (!(sel.k === "part" && S.sel.k === "part" && sel.slot === S.sel.slot)) CM.press(0); S.sel = sel; S.hl = null; S.stk = 0; many = []; CL.off(); buildPanel(); if (e) toPanel(e); }
   function pick(p, focus) { // a part chosen on the preview or in the list: free and words show their panel, style opens its key's own control
     many = many.length > 1 ? [] : many;
     if (mode(p) !== "style") { select({ k: "part", slot: p.slot }, focus && focus.type ? focus : null); return; }
@@ -517,7 +535,7 @@
   var leftItems = { parts: [], groups: [] }, partSig = "";
   function buildLeft() {
     var left = $("left"), pg = h("div", { class: "grp", id: "pg" });
-    GROUPS.forEach(function (g) { leftItems.groups.push(item(g[1], function (e) { select({ k: "group", id: g[0] }, e); })); });
+    GROUPS.forEach(function (g) { leftItems.groups.push(item(g[1], function (e) { select({ k: "group", id: g[0] }, e); if (g[0] === "skins") SK.show(); if (g[0] === "library") LB.show(); })); });
     left.append(pg, h("div", { class: "grp" }, [h("h3", { text: "The whole theme" })].concat(leftItems.groups.slice(0, ADV))),
       h("div", { class: "grp" }, [h("h3", { text: "Advanced" })].concat(leftItems.groups.slice(ADV))));
   }
@@ -527,7 +545,7 @@
     leftItems.groups.forEach(function (b, i) { b.setAttribute("aria-current", S.sel.k === "group" && S.sel.id === GROUPS[i][0]); b.lastChild.textContent = GROUPS[i][3](); });
     leftItems.parts.forEach(function (b) { b.setAttribute("aria-current", onPart(b.dataset.slot)); var p = part(b.dataset.slot); if (p) b.lastChild.textContent = shown(p); });
   }
-  function rectCss(r) { return "left:" + r[0] / 4.8 + "%;top:" + r[1] / 8 + "%;width:" + r[2] / 4.8 + "%;height:" + r[3] / 8 + "%"; }
+  function rectCss(r) { return TN.css(r); }
   function onPart(slot) { return many.length > 1 ? many.indexOf(slot) >= 0 : (S.sel.k === "part" && S.sel.slot === slot) || S.hl === slot; }
   function reconcile() { // the parts' list and boxes; rebuilt only when the set of parts changes
     var sig = S.screen + P.map(function (p) { return p.slot + mode(p) + (p.also || []).length + (DC.is(p.slot) ? pname(p.slot, p.value) : ""); }).join();
@@ -544,6 +562,7 @@
   function makeBoxes() {
        var pg = $("pg"); pg.replaceChildren(); leftItems.parts = []; $("boxes").replaceChildren(); boxes = {}; alsoBoxes = {};
       if (P.length) pg.append(h("h3", { text: "Parts of " + D.screens[S.screen].name }));
+      if (D.screens[S.screen].id === "np") pg.append(item("+ Pictures and buttons", function (e) { select({ k: "group", id: "pictures" }, e); }));
       P.forEach(function (p) {
         var md = mode(p), nm = pname(p.slot);
         var b = item(nm, function (e) { if (md === "free" && (e.shiftKey || e.ctrlKey || e.metaKey || several)) toggle(p.slot); else pick(p, e); }); b.dataset.slot = p.slot; leftItems.parts.push(b); pg.append(b);
@@ -573,7 +592,7 @@
     P = liveParts();
     S.hl = null; many = []; CL.off();
     if (S.sel.k === "part" && atNight() && mode(part(S.sel.slot) || {}) === "style") S.sel = { k: "group", id: "colours" }; // Cinder places it: there is nothing to set for it here
-    if (S.sel.k === "part" && !part(S.sel.slot) && !anyPart(S.sel.slot)) { var t = part("title") || P[0]; S.sel = t ? { k: "part", slot: t.slot } : { k: "group", id: "colours" }; }
+    if (S.sel.k === "part" && !part(S.sel.slot) && !anyPart(S.sel.slot) && !(D.screens[S.screen].id === "np" && CS.has(S.sel.slot))) { var t = part("title") || P[0]; S.sel = t ? { k: "part", slot: t.slot } : { k: "group", id: "colours" }; }
     buildPanel(); changed();
   }
   var syncView = function () {}; // the Big, Day and Song buttons
@@ -613,7 +632,7 @@
   }
   function noFocus(e) { e.preventDefault(); } // grab and toggle put the focus where it belongs; the browser would put it on what was clicked
   function follow(e, on, done) { // the drag, in the panel's own pixels; on the window, for a box may be redrawn under the finger
-    var f = $("boxes").getBoundingClientRect().width / 480, x0 = e.clientX, y0 = e.clientY, far = false;
+    var f = $("boxes").getBoundingClientRect().width / TN.page[0], x0 = e.clientX, y0 = e.clientY, far = false;
     function mv(ev) {
       if (ev.pointerId !== e.pointerId) return;
       var dx = Math.round((ev.clientX - x0) / f), dy = Math.round((ev.clientY - y0) / f);
@@ -631,7 +650,7 @@
   // and beside them all (thin parts take presses a little outside them) the nearest.
   function whose(e, id) {
     var free = !id; if (nowChosen().indexOf(id) >= 0) return id; // no `id`: what is right under it, unless it is chosen already
-    var fr = $("boxes").getBoundingClientRect(), f = fr.width / 480, x = (e.clientX - fr.left) / f, y = (e.clientY - fr.top) / f;
+    var fr = $("boxes").getBoundingClientRect(), f = fr.width / TN.page[0], x = (e.clientX - fr.left) / f, y = (e.clientY - fr.top) / f;
     var by = movable().map(function (q) { // a thin one is as easy to press as one 16 px across
       var r0 = thing(q).rect, px = Math.max(0, (16 - r0[2]) / 2), py = Math.max(0, (16 - r0[3]) / 2), r = [r0[0] - px, r0[1] - py, r0[2] + 2 * px, r0[3] + 2 * py]; return { id: q, off: Math.max(0, r[0] - x, x - r[0] - r[2]) + Math.max(0, r[1] - y, y - r[1] - r[3]), area: r0[2] * r0[3] }; });
     by.sort(function (a, b) { return (a.off < 2 && b.off < 2 ? 0 : a.off - b.off) || a.area - b.area; });
@@ -668,7 +687,7 @@
   function lasso(e, click) { // a rectangle drawn on the screen: what is wholly inside it joins
     if (e.button || !movable().length) return;
     e.preventDefault();
-    var fr = $("boxes").getBoundingClientRect(), f = fr.width / 480, x0 = (e.clientX - fr.left) / f, y0 = (e.clientY - fr.top) / f, r = null, had = e.shiftKey || several ? nowChosen() : [];
+    var fr = $("boxes").getBoundingClientRect(), f = fr.width / TN.page[0], x0 = (e.clientX - fr.left) / f, y0 = (e.clientY - fr.top) / f, r = null, had = e.shiftKey || several ? nowChosen() : [];
     follow(e, function (dx, dy) {
       r = [Math.min(x0, x0 + dx), Math.min(y0, y0 + dy), Math.abs(dx), Math.abs(dy)];
       if (!lassoEl) $("boxes").append(lassoEl = h("div", { class: "lasso" }));
@@ -683,7 +702,7 @@
     var list = things(nowChosen()), hs = list.length > 1 ? SH.ALL : list.length && !list[0].sticker ? SH.handles(list[0]) : [];
     grips.hidden = !hs.length; if (!hs.length) return;
     grips.className = "grips" + (list.length > 1 ? " all" : ""); grips.style.cssText = rectCss(SH.box(list));
-    var bx = SH.box(list), f = $("boxes").getBoundingClientRect().width / 480, few = matchMedia("(pointer:coarse)").matches ? 56 : 40, tight = bx[2] * f < few || bx[3] * f < few; // a small part keeps its corners, so its middle can still be dragged
+    var bx = SH.box(list), f = $("boxes").getBoundingClientRect().width / TN.page[0], few = matchMedia("(pointer:coarse)").matches ? 56 : 40, tight = bx[2] * f < few || bx[3] * f < few; // a small part keeps its corners, so its middle can still be dragged
     grips.classList.toggle("tight", tight); // and those stand clear of it
     [].forEach.call(grips.children, function (i) { var d = i.dataset.h; i.hidden = hs.indexOf(d) < 0 || (/^[nswe]$/.test(d) && tight && hs.length > 2); });
   }
@@ -774,10 +793,11 @@
     return m[1] + ", " + cap(m[2]) + ": " + what + ".";
   }
   var nameT = 0;
+  function draw() { if (TN.paint(cv, cinder.draw(S.text, S.screen, S.size, S.night, S.sample, CM.moment()))) { document.querySelector(".mid").classList.toggle("turned", TN.on); fit(); } }
   function render() {
     pending = 0;
     P = liveParts();
-    var img = cinder.draw(S.text, S.screen, S.size, S.night, S.sample); if (img) cx.putImageData(img, 0, 0);
+    draw();
     reconcile(); marks();
     var v = cinder.verdict(S.text); drawBar(v);
     $("who").replaceChildren((get(S.text, "name") || "Untitled") + " ", h("i", { text: "from " + S.from }));
@@ -785,6 +805,7 @@
     if (ta.value !== S.text) ta.value = S.text;
     syncAll(); placeHot();
     clearTimeout(nameT);
+    VA.sync(S.text, S.from);
     if (names === null) { var t = S.text; nameT = setTimeout(function () { var r = cinder.names(t); if (t === S.text) { names = r; drawBar(cinder.verdict(t)); } }, 700); }
   }
   function changed() { if (!pending) pending = requestAnimationFrame(render); save(); }
@@ -796,28 +817,26 @@
   function putFile(name, bytes) { FILES[name] = bytes; if (FSUP) cinder.file(name, bytes); persist(CF.store.put(name, bytes)); }
   function dropFile(name) { delete FILES[name]; if (FSUP) cinder.unfile(name); persist(CF.store.del(name)); }
   function clearFiles() { FILES = {}; if (FSUP) cinder.clearFiles(); persist(CF.store.clear()); }
-  function fileKeys() { return KEYS.filter(function (k) { return k.file; }); }
+  function fileKeys() { return KEYS.filter(function (k) { return k.file && !/^sheet\./.test(k.key); }); }
+  function refs(text) { return LN.files(text, fileKeys().map(function (k) { return k.key; })); }
   function fileIn(text, key) { var m = lineRe(key).exec(text); return m ? m[2].split("@")[0].trim() : ""; }
   function fileOf(key) { return fileIn(S.text, key); }
-  function named(text) { var all = {}; fileKeys().forEach(function (k) { var n = fileIn(text == null ? S.text : text, k.key); if (n && n !== "none") all[n] = 1; }); return Object.keys(all); }
-  function refsIn(text, name) { return fileKeys().filter(function (k) { return fileIn(text, k.key) === name; }).length; }
+  function named(text) { return refs(text == null ? S.text : text).filter(function (n, i, a) { return a.indexOf(n) === i; }); }
+  function refsIn(text, name) { return refs(text).filter(function (n) { return n === name; }).length; }
   function sameBytes(a, b) { if (a.length !== b.length) return false; for (var i = 0; i < a.length; i++) if (a[i] !== b[i]) return false; return true; }
   function pngSize(b) { return b && b.length > 24 && b[0] === 137 && b[1] === 80 && b[2] === 78 && b[3] === 71 ? [((b[16] << 24) | (b[17] << 16) | (b[18] << 8) | b[19]) >>> 0, ((b[20] << 24) | (b[21] << 16) | (b[22] << 8) | b[23]) >>> 0] : null; }
-  function isFont(b) { var t = b.length > 4 ? String.fromCharCode(b[0], b[1], b[2], b[3]) : ""; return t === "\0\u0001\0\0" || t === "OTTO" || t === "true"; }
   function kb(n) { return n < 1024 ? n + " bytes" : Math.round(n / 1024) + " KB"; }
   function afterText() { names = null; P = liveParts(); buildPanel(); changed(); }
 
   // stickers: the panel is 480 x 800, a sticker's size is its picture's, and it stays fully on the panel
   var STK = /^(.*?)\s*@\s*(-?\d+)\s*,\s*(-?\d+)\s*$/, stBoxes = {};
   function stickerAt(n) { var v = get(S.text, "picture.sticker." + n), m = v && STK.exec(v); return m && { name: m[1], x: +m[2], y: +m[3] }; }
-  function onPanel(x, y, w, hh) { return [Math.max(0, Math.min(480 - w, x)), Math.max(0, Math.min(800 - hh, y))]; }
-  function firstPlace(n, w, hh) { return onPanel([24, 456 - w, 24, 456 - w][n - 1], [24, 24, 776 - hh, 776 - hh][n - 1], w, hh); } // the four corners, a little in
   function selectSticker(n) {
     if (S.stk === n && S.sel.k === "group") return;
     S.stk = n; S.hl = null; S.sel = { k: "group", id: (KEYMAP["picture.sticker." + n] || {}).group || "parts" }; buildPanel(); stickers();
   }
   function stickers() {
-    var sb = $("sboxes"), on = FSUP && D.screens[S.screen].id === "np";
+    var sb = $("sboxes"), on = FSUP && D.screens[S.screen].id === "np" && !TN.on;
     for (var n = 1; n <= 4; n++) {
       var st = on && stickerAt(n), sz = st && pngSize(FILES[st.name]), box = stBoxes[n];
       if (!sz) { if (box) { box.remove(); delete stBoxes[n]; } continue; }
@@ -835,93 +854,20 @@
     return box;
   }
 
-  // choosing, removing and starting from files
-  function applyFile(key, raw, bytes) {
-    var k = KEYMAP[key], font = k && k.file === "font", sm = /^picture\.sticker\.(\d)$/.exec(key), sz = pngSize(bytes);
-    if (!FSUP) return note("This copy of the editor cannot use pictures or fonts yet.");
-    if (bytes.length > CF.MAX_BYTES) return note(raw + " is larger than 4 MB. The player takes 1 MB for one file.");
-    if (font ? !isFont(bytes) : !sz) return note(raw + (font ? " is not a TrueType or OpenType font." : " is not a PNG picture."));
-    var mine = fileOf(key), nm = CF.freeName(CF.cleanName(raw, font ? ["ttf", "otf"] : ["png"]), function (n) { var e = FILES[n]; return e && !sameBytes(e, bytes) && !(n === mine && refsIn(S.text, n) === 1); });
-    var t = S.text;
-    if (sm) { var st = stickerAt(+sm[1]), q = st ? onPanel(st.x, st.y, sz[0], sz[1]) : firstPlace(+sm[1], sz[0], sz[1]); t = setLine(t, key, nm + " @ " + q[0] + "," + q[1]); }
-    else t = setLine(t, key, nm);
-    edit(t, "file:" + key + (++gesture)); putFile(nm, bytes); // the edit first: it keeps the files undo goes back to
-    if (mine && mine !== nm && refsIn(t, mine) === 0 && FILES[mine]) dropFile(mine);
-    note(nm === raw ? "" : "Added as " + nm + ", the name the player takes.");
-    names = null; P = liveParts(); changed();
-  }
-  function removeFile(key) {
-    var old = fileOf(key), t = delLine(S.text, key);
-    edit(t, "file:" + key + (++gesture)); if (old && refsIn(t, old) === 0 && FILES[old]) dropFile(old);
-    note(old ? old + " taken out. Undo brings it back." : ""); names = null; changed();
-  }
-  function fileCtl(k) { // beside the text box: Choose, the file's name, Remove
-    var key = k.key, font = k.file === "font", what = font ? "font" : "picture";
-    var inp = h("input", { type: "file", accept: font ? ".ttf,.otf" : ".png,image/png", hidden: true });
-    var choose = h("button", { type: "button", class: "btn", text: font ? "Choose a font" : "Choose a picture", onclick: function () { inp.click(); } });
-    var nm = h("span", { class: "fname" }), rm = h("button", { type: "button", class: "btn", text: "Remove", "aria-label": "Remove the " + what });
-    inp.onchange = function () { var f = inp.files[0]; inp.value = ""; if (f) f.arrayBuffer().then(function (b) { applyFile(key, f.name, new Uint8Array(b)); }); };
-    rm.onclick = function () { removeFile(key); choose.focus(); };
-    function sync() {
-      var n = fileOf(key), held = n && FILES[n];
-      nm.textContent = !n ? "No " + what + " chosen" : held ? n + ", " + kb(held.length) : n + " is not added";
-      rm.hidden = !n;
-    }
-    ctls.push(sync);
-    return h("div", { class: "filectl" }, [h("div", { class: "row2" }, [choose, rm]), nm, inp]);
-  }
-
-  // a PNG dropped on the page: which key is it for? Plain buttons in a dialog.
-  var PNGKEYS = [["picture.frame", "Cover frame"], ["picture.sticker.1", "Sticker 1"], ["picture.sticker.2", "Sticker 2"], ["picture.sticker.3", "Sticker 3"], ["picture.sticker.4", "Sticker 4"],
-    ["picture.icon.play", "Play button"], ["picture.icon.pause", "Pause button"], ["picture.icon.next", "Next button"], ["picture.icon.prev", "Previous button"], ["picture.icon.shuffle", "Shuffle button"], ["picture.icon.repeat", "Repeat button"]];
-  function askKey(name) {
-    var all = PNGKEYS.filter(function (x) { return KEYMAP[x[0]]; });
-    return CT.ask("What is " + name + " for?", "", (all.length ? all : PNGKEYS).map(function (x) { return { text: x[1], value: x[0] }; }));
-  }
-  function openTheme(text, from, files) { // a .conf, or a theme folder read from a zip
-    if (!KEYS.some(function (k) { return get(text, k.key) != null; })) return note(from + " does not hold a theme: no line in it is one of a theme's.");
-    setAside(); edit(text, "open" + (++gesture)); S.id = newId();
-    if (files) { clearFiles(); Object.keys(files).forEach(function (n) { if (FSUP) putFile(n, files[n]); }); }
-    S.from = from; names = null;
-    if (files && Object.keys(files).length && !FSUP) note("This copy of the editor cannot show pictures or fonts yet, so only the text was opened.");
-    afterText();
-  }
-  function handleFile(f) {
-    var n = f.name.toLowerCase();
-    if (/\.zip$/.test(n)) return f.arrayBuffer().then(function (b) { return CF.readZip(new Uint8Array(b)); }).then(function (z) { openTheme(z.conf, f.name, z.files); },
-      function (e) { note(e && e.plain ? e.message : "That zip could not be opened."); });
-    if (/\.(conf|txt)$/.test(n) || f.type === "text/plain") return f.text().then(function (t) { openTheme(t, f.name); });
-    if (/\.(ttf|otf)$/.test(n)) return f.arrayBuffer().then(function (b) { applyFile("type.font.file", f.name, new Uint8Array(b)); });
-    if (/\.png$/.test(n)) {
-      if (!FSUP) return note("This copy of the editor cannot use pictures or fonts yet.");
-      return askKey(f.name).then(function (key) { return key && f.arrayBuffer().then(function (b) { applyFile(key, f.name, new Uint8Array(b)); }); });
-    }
-    note(f.name + " is not a theme.conf, a zip, a PNG picture or a font, so it was left out.");
-  }
-  function handleAll(list) { return [].reduce.call(list, function (p, f) { return p.then(function () { return handleFile(f); }); }, Promise.resolve()); }
-  function loadThemeFiles(id) { // a shared theme's own files, from the site
-    var tok = ++loadTok, t = D.themes.filter(function (x) { return x.id === id; })[0], want = ((t && t.files) || []).filter(function (f) { return f !== "theme.conf" && CF.nameOk(f); });
-    clearFiles();
-    if (!FSUP || !want.length) return;
-    var base = (ONE ? SITE : "../") + "theme/" + id + "/files/";
-    Promise.all(want.map(function (f) { return fetch(base + f).then(function (r) { if (!r.ok) throw 0; return r.arrayBuffer(); }).then(function (b) { return [f, new Uint8Array(b)]; }); })).then(function (list) {
-      if (tok !== loadTok) return; list.forEach(function (x) { putFile(x[0], x[1]); }); names = null; changed();
-    }, function () { if (tok === loadTok) note(ONE ? "You are offline, so this theme starts without its pictures and font." : "The pictures and font of this theme did not load, so it starts without them."); });
-  }
-
   // ---------------------------------------------------------------- start
   function fit() {
     var st = $("stage"), f = $("frame"), narrow = matchMedia("(max-width:900px)").matches;
-    var w = Math.floor(narrow ? Math.min(innerWidth * 0.52, 492, innerHeight * 0.36 * 492 / 812) : Math.min(st.clientWidth, st.clientHeight * 492 / 812));
+    var w = TN.on ? Math.floor(Math.min(st.clientWidth, 812, innerHeight * (narrow ? 0.36 : 0.55) * 812 / 492)) // on its side: the stage has the column to itself
+      : Math.floor(narrow ? Math.min(innerWidth * 0.52, 492, innerHeight * 0.36 * 492 / 812) : Math.min(st.clientWidth, st.clientHeight * 492 / 812));
     $("stage").parentNode.style.top = narrow ? -(document.querySelector(".pick").offsetHeight + 12) + "px" : ""; // on a phone the preview stays and the buttons over it scroll away
-    f.style.width = w + "px"; f.style.height = Math.round((w - 12) * 5 / 3) + 12 + "px";
+    f.style.width = w + "px"; f.style.height = Math.round((w - 12) * TN.page[1] / TN.page[0]) + 12 + "px";
   }
   function segs(id, label, opts, get2, set) {
     var bs = opts.map(function (o, i) { return h("button", { type: "button", text: o, onclick: function () { set(i); } }); });
     $(id).append.apply($(id), bs); return function () { bs.forEach(function (b, i) { b.setAttribute("aria-pressed", get2() === i); }); };
   }
   function init() {
-    KEYS = cinder.keys(); KEYS.forEach(function (k) { if (k.key.indexOf("picture.") === 0) k.group = "pictures"; KEYMAP[k.key] = k; }); // one place for every picture
+    KEYS = cinder.keys(); KEYS.forEach(function (k) { if (k.key.indexOf("picture.") === 0) k.group = "pictures"; if (k.key.indexOf("library.") === 0) k.group = "library"; KEYMAP[k.key] = k; }); // one place for every picture
     FSUP = typeof cinder.hasFiles === "function" && !!cinder.hasFiles();
     var q = new URLSearchParams(location.search), fresh = q.has("from") || q.has("palette");
     (FSUP ? CF.store.all() : Promise.resolve({ ok: true, files: {} })).then(function (r) {
@@ -929,14 +875,25 @@
       start(q, fresh);
     });
   }
+  function modules() { // what sheets.js and take.js need of the editor
+    API = { h: h, D: D, ONE: ONE, SITE: SITE, KEYS: KEYS, KEYMAP: KEYMAP, cinder: cinder, ask: CT.ask, text: function () { return S.text; }, get: get, setLine: setLine, delLine: delLine, lineNo: lineNo, edit: edit,
+      files: function () { return FILES; }, canFiles: function () { return FSUP; }, putFile: putFile, dropFile: dropFile, clearFiles: clearFiles, fileOf: fileOf, refsIn: refsIn, sameBytes: sameBytes, pngSize: pngSize, kb: kb, note: note,
+      select: select, sizeWord: sizeWord, sizeName: function (z) { return SIZES[z]; }, verdict: function () { return cinder.verdict(S.text); }, sync: syncAll, rebuild: function () { keepFocus(buildPanel); },
+      refresh: function () { names = null; P = liveParts(); reconcile(); changed(); }, afterText: afterText, newTheme: function () { setAside(); }, opened: function (from) { S.id = newId(); S.from = from; },
+      showNp: function () { view({ screen: 0 }, false); }, showScreen: function (i) { if (S.screen !== i) view({ screen: i }, false); }, toPanel: function () { toPanel({}); }, press: CM.press, pressed: CM.pressed,
+      row: row, state: function () { return { size: S.size, night: S.night, sample: S.sample }; }, from: function () { return S.from; } };
+    Object.defineProperty(API, "ctls", { get: function () { return ctls; } });
+    CS.init(API); SK.init(API); LB.init(API); VA.init(API); TK.init(API); CM.init({ draw: draw });
+  }
   function start(q, fresh) {
+    modules();
     var saved = stored(), want = fresh ? (q.has("palette") ? startFrom("palette", q.get("palette")) : startFrom("theme", q.get("from"))) : null;
     if (fresh) history.replaceState(null, "", location.pathname);
     // Work of their own is never replaced unasked: a theme nobody has changed yet is not work.
     var theirs = saved && !untouched(saved.text);
     if (saved && (theirs || !fresh)) {
       S.text = saved.text; S.from = saved.from || "Cinder"; S.id = saved.id || newId(); S.screen = saved.screen | 0; S.size = saved.size != null ? saved.size | 0 : +!!saved.huge; S.night = !!saved.night; S.sample = saved.sample | 0;
-    } else { var s = want || startFrom("theme", "cinder"); S.text = s.text; S.from = s.from; S.id = newId(); if (want) loadThemeFiles(q.has("palette") ? "" : s.id); if (eff("np.cover") === "crop") S.size = 2; }
+    } else { var s = want || startFrom("theme", "cinder"); S.text = s.text; S.from = s.from; S.id = newId(); if (want) TK.themeFiles(q.has("palette") ? "" : s.id); if (eff("np.cover") === "crop") S.size = 2; }
     seen = saved ? saved.text : S.text;
     if (S.screen < 0 || S.screen >= D.screens.length) S.screen = 0;
     var upd = [
@@ -952,7 +909,7 @@
       part: function (key) { return CP.all.filter(function (p) { return p.key === key; })[0]; }, colour: function (t, key, v) { return CC.pick(t, key, v, IO); }, files: function () { return Object.keys(FILES).length; } });
     CT.init({ S: function () { return S; }, D: D, ONE: ONE, cinder: cinder, h: h, get: get, files: function () { return FILES; }, named: named, startFrom: startFrom, begin: begin, earlier: earlier, plain: plain, fix: fixer, verdict: function () { return cinder.verdict(S.text); } });
     buildLeft(); P = liveParts();
-    CP.init({ S: function () { return S; }, warned: warned, atNight: atNight, dropSticker: function () { removeFile("picture.sticker." + S.stk); S.stk = 0; select({ k: "group", id: "colours" }); },  sizeWord: sizeWord, sizeName: function (z) { return SIZES[z || sizeWord()]; }, copies: copies, copy: copySize, ask: CT.ask, screen: function () { return D.screens[S.screen].id; }, toMark: toMark, selSlot: function () { return many.length > 1 ? null : S.sel.k === "part" ? S.sel.slot : S.hl; }, many: function () { return many; }, manyName: thingName, delMany: delMany, all: function () { choose(movable()); }, any: anyPart, h: h, P: function () { return P; }, part: part, own: own, name: pname, get: get, setLine: setLine, delLine: delLine, edit: edit,
+    CP.init({ S: function () { return S; }, warned: warned, atNight: atNight, dropSticker: function () { TK.remove("picture.sticker." + S.stk); S.stk = 0; select({ k: "group", id: "colours" }); },  sizeWord: sizeWord, sizeName: function (z) { return SIZES[z || sizeWord()]; }, copies: copies, copy: copySize, ask: CT.ask, screen: function () { return D.screens[S.screen].id; }, toMark: toMark, selSlot: function () { return many.length > 1 ? null : S.sel.k === "part" ? S.sel.slot : S.hl; }, many: function () { return many; }, manyName: thingName, delMany: delMany, all: function () { choose(movable()); }, any: anyPart, h: h, P: function () { return P; }, part: part, own: own, name: pname, get: get, setLine: setLine, delLine: delLine, edit: edit,
       select: select, focusBox: function (s) { if (boxes[s]) boxes[s].focus(); }, would: function (t) { return cinder.parts(t, S.screen, S.size, S.night); },
       toNew: function (s) { // to where a new part is set: its words, ready to be typed over, or its box, for the arrow keys
         var w = $("panel").querySelector("[data-words]"); toPanel({}); if (w) { w.focus({ preventScroll: true }); w.select(); } else if (boxes[s]) boxes[s].focus({ preventScroll: true });
@@ -960,21 +917,22 @@
     var t = part("title") || P[0]; S.sel = t && !atNight() ? { k: "part", slot: t.slot } : { k: "group", id: "colours" };
     ta.value = S.text; reconcile(); buildPanel(); fit(); render(); $("needs").textContent = D.notice || "";
     cinder.covers().then(function (ok) { if (ok) changed(); });
-    $("undo").onclick = undo; $("redo").onclick = redo; $("start").onclick = CT.start; $("download").onclick = CT.download; $("share").onclick = CT.share;
+    $("undo").onclick = undo; $("redo").onclick = redo; $("start").onclick = CT.start; $("download").onclick = CT.download; $("vary").onclick = function () { VA.toggle(); }; $("share").onclick = CT.share;
     $("open").onclick = function () { $("file").click(); };
-    $("file").onchange = function () { handleAll(this.files); this.value = ""; };
+    $("file").onchange = function () { TK.open(this.files); this.value = ""; };
     var has = function (e) { return e.dataTransfer && [].indexOf.call(e.dataTransfer.types || [], "Files") >= 0; };
     ["dragenter", "dragover"].forEach(function (n) { document.addEventListener(n, function (e) { if (has(e)) { e.preventDefault(); document.body.classList.add("drop"); } }); });
     document.addEventListener("dragleave", function (e) { if (!e.relatedTarget) document.body.classList.remove("drop"); });
-    document.addEventListener("drop", function (e) { if (has(e)) { e.preventDefault(); document.body.classList.remove("drop"); handleAll(e.dataTransfer.files); } });
+    document.addEventListener("drop", function (e) { if (has(e)) { e.preventDefault(); document.body.classList.remove("drop"); TK.open(e.dataTransfer.files); } });
     new ResizeObserver(fit).observe($("stage"));
     document.addEventListener("keydown", function (e) { if (!(e.ctrlKey || e.metaKey) || e.altKey || $("dlg").open) return; var c = e.key.toLowerCase(); if (c === "z" && !e.shiftKey) { e.preventDefault(); undo(); } else if (c === "y" || c === "z") { e.preventDefault(); redo(); } });
     if (ONE) { $("share").textContent = "Share on GitHub"; $("brand").href = SITE; $("one-help").hidden = false; }
-    if (want && theirs) offer(want);
+    var vary = q.has("vary");
+    if (want && theirs) offer(want, vary); else if (want && vary) VA.toggle(true);
   }
-  function offer(want) { // a link here named a theme, and there is one open already
+  function offer(want, vary) { // a link here named a theme, and there is one open already
     CT.ask("You have a theme open already", "“" + (get(S.text, "name") || "Untitled") + "” is still here. Go on with it, or start again from " + want.from + "? Undo brings yours back.",
-      [{ text: "Start from " + want.from, value: "new" }], "Go on with mine").then(function (v) { if (v === "new") begin(want.kind, want.id); });
+      [{ text: "Start from " + want.from, value: "new" }], "Go on with mine").then(function (v) { if (v === "new") { begin(want.kind, want.id); if (vary) VA.toggle(true); } });
   }
   cinder.ready().then(init, function () {
     var b = $("bar"); b.className = "vbar no"; b.textContent = "Cinder's module did not load, so there is nothing to draw with. Reload the page.";

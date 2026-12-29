@@ -7,7 +7,7 @@ for Sony's NW-A50 series Walkmans. Anyone can share them here, and anyone can do
 screens, by day and by night, and to download it or share your own. Nothing there needs Flint.
 
 - A **theme** changes the look of the screens: layout, type, shapes and colours. It is a folder with a
-  `theme.conf` in it. Themes need Cinder v0.5, which is not out yet.
+  `theme.conf` in it. Themes need Cinder v0.5 or newer.
 - A **palette** changes the colours and nothing else. It is one `.palette` file, and works on
   Cinder v0.4 today.
 

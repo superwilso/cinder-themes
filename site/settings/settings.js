@@ -3,6 +3,7 @@
 (function () {
   "use strict";
   var C = window.CinderConf, DATA = JSON.parse(document.getElementById("data").textContent);
+  C.withOwn(DATA.settings);
   var $ = function (id) { return document.getElementById(id); };
   var drive = null;   // the folder handle, or null when files were chosen
   var files = {};     // name -> its text as opened
@@ -88,6 +89,7 @@
     if (!C.good(s, v)) return "“" + v + "”";
     if (s.kind === "switch" || s.kind === "bit") return v === "1" ? "On" : "Off";
     if (s.kind === "slider") return shown(s, v);
+    if (s.kind === "lists") return v ? v.split(/[\s,]+/).map(function (w) { return word(s, w); }).join(", ") : "As the theme has it";
     if (s.kind === "minutes") return clock(+v);
     if (s.kind === "time") return v;
     if (s.kind === "tools") return v ? v.split(",").map(function (w) { return word(s, w); }).join(", ") : "The theme’s own";
@@ -179,6 +181,31 @@
       });
       return { el: h("div", { className: "col" }, [h("div", { className: "many", role: "group", "aria-labelledby": id + "-l" }, list.map(function (c, i) { return h("label", {}, ["Button " + (i + 1), c.el]); })), note]), group: true, wide: true,
         draw: function (v) { if (note.textContent) return; var all = v ? v.split(",") : []; list.forEach(function (c, i) { c.draw(all[i] || ""); }); } };
+    },
+    lists: function (s, put, id) { // the Library's lists: the ticked ones show, in this order
+      var el = h("ol", { className: "lists", "aria-labelledby": id + "-l" }), own = h("button", { type: "button", className: "btn", textContent: "As the theme has it", onclick: function () { put(""); el.querySelector("input").focus(); } });
+      function moved(on, at, by) { var all = on.slice(); all.splice(at + by, 0, all.splice(at, 1)[0]); put(all.join(",")); }
+      function tick(on, key, yes) {
+        if (key === "folders") { player.set(C.FOLDERS, yes ? "1" : "0"); return draw(); }
+        put((yes ? on.concat(key) : on.filter(function (w) { return w !== key; })).join(","));
+      }
+      return { el: h("div", { className: "col" }, [el, own]), group: true, wide: true, draw: function (v) {
+        var on = player.shown(s), had = el.contains(document.activeElement) && document.activeElement.dataset.k;
+        el.textContent = "";
+        on.concat(s.options.map(function (o) { return o[0]; }).filter(function (k) { return on.indexOf(k) < 0; })).forEach(function (key) {
+          var at = on.indexOf(key), name = word(s, key);
+          var box = h("input", { type: "checkbox", checked: at >= 0, disabled: at >= 0 && on.length === 1, onchange: function () { tick(on, key, box.checked); } });
+          box.dataset.k = key;
+          var move = [-1, 1].map(function (by) {
+            var b = h("button", { type: "button", textContent: by < 0 ? "↑" : "↓", disabled: at < 0 || at + by < 0 || at + by >= on.length, onclick: function () { moved(on, at, by); } });
+            b.setAttribute("aria-label", "Move " + name + (by < 0 ? " up" : " down")); b.dataset.k = key + by;
+            return b;
+          });
+          el.append(h("li", { className: at < 0 ? "off" : "" }, [h("label", {}, [box, name])].concat(move)));
+        });
+        own.hidden = !v;
+        if (had) { var back = el.querySelector('[data-k="' + had + '"]'); if (!back || back.disabled) back = el.querySelector('[data-k="' + had.replace(/-?1$/, "") + '"]'); if (back) back.focus(); }
+      } };
     },
     colour: function (s, put, id) {
       var el = h("input", { type: "color", id: id, oninput: function () { put(el.value); } }), none = h("button", { type: "button", className: "back", textContent: "None", onclick: function () { put(""); el.focus(); } }), said = h("output");
